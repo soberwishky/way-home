@@ -336,6 +336,7 @@ function allowance(p,n){
 const minChange=(p,n)=>quick?3:Math.max(3,allowance(p,n)-3);
 /* True if every change from leg i on is long enough. Tube, DLR and tram run often enough that missing one hardly matters. */
 const fits=(j,i=0)=>j.legs.every((n,k,L)=>{const p=L[k-1];return!p||k<i||!ride(p)||!ride(n)||n.stay||often(n)||Math.round((n.dep-p.arr)/MIN)>=minChange(p,n)});
+const minutes=n=>n+(n===1?' min':' mins');
 const firstRide=j=>j.legs.find(ride)||j.legs[0];
 function made(legs,plan){return{legs,plan,dep:legs[0].dep,arr:legs.at(-1).arr,zone:worst(legs),bad:legs.some(l=>l.cancelled||l.missed)}}
 const shared=(a,b)=>{let n=0;while(a.legs[n]&&b.legs[n]&&same(a.legs[n],b.legs[n]))n++;return n};
@@ -440,8 +441,8 @@ function timeline(L,who){
   return`<ol class="tl">${[...L,null].map((n,k)=>{
     const p=L[k-1],gap=p&&n?Math.round((n.dep-p.arr)/MIN):0,two=gap>=1,m=n?Math.max(0,Math.round((n.arr-n.dep)/MIN)):0;
     const name=!p?(!ride(n)?origin?.name||'Start':n.from):n&&ride(n)?n.from:p.to,ch=two&&ride(n)&&ride(p)&&!n.stay?changing(p,n):null,tight=ch?.tight;
-    const info=!n?'':ride(n)?`<div class="ride">${n.stay?'Stay on, ':''}${esc(lineLabel(n))} ${isBus(n)?'to '+esc(n.to):'towards '+esc(n.toward||n.to)}${ch&&ch.gap<ch.need?`<span class="late">TfL allows ${ch.need} to change</span>`:''}${trouble(n)}${n.reason&&tone(n)&&tone(n)!=='ok'?`<span>${esc(n.reason)}</span>`:''}${n.stay?'':`<button class="swap" data-who="${who}" data-i="${n.i}" aria-label="See other trains instead of the ${called(n)} from ${esc(n.from)}">Other trains</button>`}</div>`:`<div class="ride">Walk ${m} min</div>`;
-    return`<li class="node${two?' two':''}${two&&late(n)>0?' moved':''}${n?'':' end'}"${n?` style="min-height:${ride(n)?Math.round(92+Math.min(m,50)*.4):60}px"`:''}><div class="when">${two?`<span class="was">${hm(p.arr)}</span><span class="gap${tight?' late':''}" aria-label="${gap} min to change">${gap} min</span>`:''}${n?clock(n):`<time>${hm(p.arr)}</time>`}</div><div class="rail">${half(p,'up')}${n?half(n,'down'):''}<b></b></div><div class="place"><strong>${esc(name)}</strong>${info}</div>${n?platform(n):''}</li>`;
+    const info=!n?'':ride(n)?`<div class="ride">${n.stay?'Stay on, ':''}${esc(lineLabel(n))} ${isBus(n)?'to '+esc(n.to):'towards '+esc(n.toward||n.to)}${ch&&ch.gap<ch.need?`<span class="late">TfL allows ${ch.need} to change</span>`:''}${trouble(n)}${n.reason&&tone(n)&&tone(n)!=='ok'?`<span>${esc(n.reason)}</span>`:''}${n.stay?'':`<button class="swap" data-who="${who}" data-i="${n.i}" aria-label="See other trains instead of the ${called(n)} from ${esc(n.from)}">Other trains</button>`}</div>`:`<div class="ride">Walk ${minutes(m)}</div>`;
+    return`<li class="node${two?' two':''}${two&&late(n)>0?' moved':''}${n?'':' end'}"${n?` style="min-height:${ride(n)?Math.round(92+Math.min(m,50)*.4):60}px"`:''}><div class="when">${two?`<span class="was">${hm(p.arr)}</span><span class="gap${tight?' late':''}" aria-label="${minutes(gap)} to change">${minutes(gap)}</span>`:''}${n?clock(n):`<time>${hm(p.arr)}</time>`}</div><div class="rail">${half(p,'up')}${n?half(n,'down'):''}<b></b></div><div class="place"><strong>${esc(name)}</strong>${info}</div>${n?platform(n):''}</li>`;
   }).join('')}</ol>`;
 }
 /* The same line, compact: one row per train, with the time to change between them */
@@ -456,9 +457,9 @@ function miniLine(j){
       if(!i)node(l.dep,null,origin?.name||'Start','',foot('down'));
       const n=L[i+1],spare=n?Math.round((n.dep-l.arr)/MIN):0;
       if(prev)node(prev.arr,null,prev.to,half(prev,'up'),foot('down'));
-      link(`Walk ${mins(l)} min${n&&spare>0?`, ${spare} min to spare`:''}`);prev=null;return;
+      link(`Walk ${minutes(mins(l))}${n&&spare>0?`, ${minutes(spare)} to spare`:''}`);prev=null;return;
     }
-    if(prev){const x=changing(prev,l,walk);link(`${Math.max(0,x.gap)} min to change${walk?`, ${walk} min walk`:!x.need?'':x.gap<x.need?`, TfL allows ${x.need}`:`, ${x.need} needed`}`,x.tight)}
+    if(prev){const x=changing(prev,l,walk);link(`${minutes(Math.max(0,x.gap))} to change${walk?`, ${minutes(walk)} walk`:!x.need?'':x.gap<x.need?`, TfL allows ${x.need}`:`, ${x.need} needed`}`,x.tight)}
     node(l.dep,l,l.from,i?foot('up'):'',half(l,'down'),`<div class="ride">${pill(l)}${trouble(l)}</div>`,platform(l));
     prev=l;walk=0;
   });
@@ -468,7 +469,7 @@ function miniLine(j){
 /* What follows the first onward train */
 function how(rest){
   const r=rest.filter(ride),w=rest.at(-1);
-  return[...r.slice(1).map(l=>isBus(l)?`${lineLabel(l)} from ${l.from} ${called(l)}`:`Change at ${l.from} ${called(l)}${late(l)>0?` (now ${hm(l.dep)})`:''}`),r.length&&!ride(w)?`${Math.round((w.arr-w.dep)/MIN)} min walk at the end`:''].filter(Boolean).join(', ');
+  return[...r.slice(1).map(l=>isBus(l)?`${lineLabel(l)} from ${l.from} ${called(l)}`:`Change at ${l.from} ${called(l)}${late(l)>0?` (now ${hm(l.dep)})`:''}`),r.length&&!ride(w)?`${minutes(Math.round((w.arr-w.dep)/MIN))} walk at the end`:''].filter(Boolean).join(', ');
 }
 function pill(l){
   const c=COL[l.line]||'#5f6b66',n=i=>{const v=parseInt((c.length===4?c.replace(/\w/g,'$&$&'):c).slice(i,i+2),16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4},y=.2126*n(1)+.7152*n(3)+.0722*n(5);
@@ -479,12 +480,12 @@ function rival(e,g){
   const gs=groups[HOMEKEY],b=gs?.best?.[e.ics];if(!b||b===g||customs[HOMEKEY]?.g||data.partial||b.dep<=g.dep)return'';
   const d=Math.round((e.j.arr-b.by[e.ics].arr)/MIN),t=called(firstRide(b.by[e.ics])),x=`data-key="${HOMEKEY}" data-id="${esc(b.k)}"`;
   if(when.mode==='arrive')return`<button class="rival" ${x}>You can leave later: the ${t} arrives ${hm(b.by[e.ics].arr)}</button>`;
-  return d>0?`<button class="rival fast" ${x}>Take the ${t} instead: ${d} min sooner</button>`:d===0?`<button class="rival" ${x}>The ${t} arrives at the same time</button>`:'';
+  return d>0?`<button class="rival fast" ${x}>Take the ${t} instead: ${minutes(d)} sooner</button>`:d===0?`<button class="rival" ${x}>The ${t} arrives at the same time</button>`:'';
 }
 function endCard(e,g,from){
   const id=HOMEKEY+e.ics,r=e.rest.filter(ride),f=r[0],on=!!open[id],h=how(e.rest),w=e.rest.at(-1),ch=from&&f&&e.rest[0]===f&&ride(from)&&!f.stay?changing(from,f):null;
-  const line=!e.rest.length?'<span>Get off here</span>':!f?`<span>Walk ${Math.round((w.arr-e.rest[0].dep)/MIN)} min</span>`:f.stay?`<span class="pill same">Stay on the train</span>`:`${clock(f)}${pill(f)}${platform(f)}`;
-  return`<li class="pick${on?' on':''}"><button class="go" data-open="${id}" aria-expanded="${on}"><span class="name"><strong>${esc(nameOf(e.ics))}</strong><span class="arr${e.j.bad?' bad':''}">${hm(e.j.arr)}</span></span><span class="line">${line}</span>${f?trouble(f):''}${ch?.tight?`<span class="late">${ch.gap} min to change${ch.gap<ch.need?`, TfL allows ${ch.need}`:''}</span>`:''}${h?`<span class="then">${esc(h)}</span>`:''}</button>${rival(e,g)}${on&&e.rest.length?timeline(e.rest,e.ics):''}</li>`;
+  const line=!e.rest.length?'<span>Get off here</span>':!f?`<span>Walk ${minutes(Math.round((w.arr-e.rest[0].dep)/MIN))}</span>`:f.stay?`<span class="pill same">Stay on the train</span>`:`${clock(f)}${pill(f)}${platform(f)}`;
+  return`<li class="pick${on?' on':''}"><button class="go" data-open="${id}" aria-expanded="${on}"><span class="name"><strong>${esc(nameOf(e.ics))}</strong><span class="arr${e.j.bad?' bad':''}">${hm(e.j.arr)}</span></span><span class="line">${line}</span>${f?trouble(f):''}${ch?.tight?`<span class="late">${minutes(ch.gap)} to change${ch.gap<ch.need?`, TfL allows ${ch.need}`:''}</span>`:''}${h?`<span class="then">${esc(h)}</span>`:''}</button>${rival(e,g)}${on&&e.rest.length?timeline(e.rest,e.ics):''}</li>`;
 }
 /* When no single first train is best for every station, say which is best for each */
 function verdict(gs){
@@ -505,19 +506,25 @@ const chips=(key,gs,g)=>customs[key]?.g?`<div class="opts"><button data-key="${k
 /* Five first trains to show, always including the chosen one: the soonest five, or the last five when arriving by a time */
 const near5=(gs,g)=>{const at=gs.indexOf(g),n=gs.length,i=when.mode==='arrive'?Math.min(Math.max(0,n-5),Math.max(0,at)):Math.max(0,at-4);return gs.slice(i,i+5)};
 let groups={};
-function current(key){return customs[key]?.g||groups[key]?.find(g=>g.k===picks[key])||(groups[key]?.length?firstBest(groups[key]):null)}
+function current(key){return customs[key]?.g||groups[key]?.find(g=>g.k===picks[key])||(groups[key]?.length?(quick&&key===HOMEKEY&&when.mode!=='arrive'&&topPick()?.g)||firstBest(groups[key]):null)}
 /* The one quickest way to any of the three: soonest arrival, or the latest departure when arriving by a time */
 function topPick(){
   const all=(groups[HOMEKEY]||[]).flatMap(g=>g.list.filter(x=>!x.j.bad).map(x=>({g,...x}))),min=t=>Math.floor(t/MIN),n=x=>x.j.legs.filter(ride).length;
   if(!all.length)return null;
-  return all.reduce((p,q)=>((when.mode==='arrive'?min(q.g.dep)-min(p.g.dep)||min(p.j.arr)-min(q.j.arr):min(p.j.arr)-min(q.j.arr)||min(q.g.dep)-min(p.g.dep))||n(p)-n(q))>0?q:p);
+  const top=all.reduce((p,q)=>((when.mode==='arrive'?min(q.g.dep)-min(p.g.dep)||min(p.j.arr)-min(q.j.arr):min(p.j.arr)-min(q.j.arr)||min(q.g.dep)-min(p.g.dep))||n(p)-n(q))>0?q:p);
+  if(!quick||when.mode==='arrive')return top;
+  // Tight changes: do not set off earlier just to arrive up to 3 min sooner. Take the latest start that arrives about as soon.
+  const best=all.filter(x=>{const l=min(x.j.arr)-min(top.j.arr);return l<=3&&min(x.g.dep)-min(top.g.dep)>l}).reduce((p,q)=>(!p||min(q.g.dep)-min(p.g.dep)||min(p.j.arr)-min(q.j.arr)||n(p)-n(q))>0?q:p,null);
+  if(!best)return top;
+  const gain=min(best.j.arr)-min(top.j.arr);
+  return{...best,note:gain?`Leaving ${minutes(min(best.g.dep)-min(top.g.dep))} earlier would arrive only ${minutes(gain)} sooner`:''};
 }
 /* With a walk first, this is the latest time to set off, so it says "within" or "by" */
-function leaving(t,walk){const w=Math.round((t-now())/MIN),d=dayName(t);return w<-1?'On the way':w<=0?'Leave now':w<60?`Leave ${walk?'within':'in'} ${w} min`:`Leave ${walk&&d==='at '?'by ':d}${hm(t)}`}
+function leaving(t,walk){const w=Math.round((t-now())/MIN),d=dayName(t);return w<-1?'On the way':w<=0?'Leave now':w<60?`Leave ${walk?'within':'in'} ${minutes(w)}`:`Leave ${walk&&d==='at '?'by ':d}${hm(t)}`}
 function topCard(){
   const b=topPick();if(!b)return'';
   const p=price({list:[{j:b.j}]});
-  return`<article class="top"><div class="name"><h3>${esc(nameOf(b.ics))}</h3><span class="arr">${hm(b.j.arr)}</span></div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${miniLine(b.j)}</article>`;
+  return`<article class="top"><div class="name"><h3>${esc(nameOf(b.ics))}</h3><span class="arr">${hm(b.j.arr)}</span></div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${miniLine(b.j)}</article>`;
 }
 function homeCard(){
   const ds=data.slice(0,3),g=current(HOMEKEY),gone=ds.filter(d=>d.err||d.stale),here=ds.find(d=>d.here);
@@ -539,7 +546,7 @@ function render(){
   groups={[HOMEKEY]:group(data.slice(0,3),(data[3].js||[]),data.next||[]),[ECR[0].ics]:group(data.slice(3))};
   $('best').innerHTML=topCard();$('bestbox').hidden=!$('best').innerHTML;$('besth').textContent=when.mode==='arrive'?'Latest you can leave':'Quickest';$('home').innerHTML=homeCard();$('ecr').innerHTML=ecrCard();
   const none=trains&&!data.partial&&data.slice(0,3).some(d=>d.js?.length)&&!data.slice(0,3).some(d=>d.js?.some(noTube));
-  $('trainnote').textContent=none?'No train station within a 20 min walk, so all routes are shown':'';$('trainnote').className=none?'late':'';
+  $('trainnote').textContent=none?'No train station within 20 mins’ walk, so all routes are shown':'';$('trainnote').className=none?'late':'';
   $('zonenote').textContent=fareNote();$('zonenote').className=avoid&&data.flatMap(d=>d.js||[]).some(j=>j.zone)?'late':'';
   $('keynote').hidden=!!key;
 }
@@ -599,7 +606,7 @@ function openSheet(who,i){
   const walk=rode?0:j.legs.slice(0,i).reduce((n,y)=>n+y.arr-y.dep,0),ready=rode?Math.max(prev.arr,now()):(when.mode==='arrive'?Math.max(now(),g.dep-60*MIN):start0())+walk;
   sheet={box,i,dests:who===HOMEKEY?g.list.map(e=>e.ics):[who],before:j.plan.slice(0,i),leg:l,was:train(l),rode,ready,at:ready,opts:new Map(),busy:false};
   $('swh').textContent='From '+l.from;
-  $('sws').textContent=(rode?`You arrive at ${hm(prev.arr)}`:walk?`${Math.round(walk/MIN)} min walk away`:`Trains from ${hm(ready)}`)+(who===HOMEKEY?'':', going to '+nameOf(who));
+  $('sws').textContent=(rode?`You arrive at ${hm(prev.arr)}`:walk?`${minutes(Math.round(walk/MIN))} walk away`:`Trains from ${hm(ready)}`)+(who===HOMEKEY?'':', going to '+nameOf(who));
   drawSheet();$('swap').showModal();more();
 }
 /* Every direct train on this stretch, whoever runs it. The live board is complete; TfL's planner is the fallback. */
@@ -649,7 +656,7 @@ function drawSheet(){
   const s=sheet;if(!s)return;
   $('swl').innerHTML=sheetRows(s).map(([k,o])=>{
     const l=o.x,gap=s.rode?Math.round((l.dep-s.ready)/MIN):0,need=s.rode?allowance(s.before.at(-1),l):0,to=Object.entries(o.by).sort((a,b)=>(a[1].bad-b[1].bad)||a[1].arr-b[1].arr);
-    return`<li><button data-k="${esc(k)}" ${k===s.was?'aria-current="true"':''}><span class="when">${clock(l)}</span><span class="mid"><strong>${esc(lineLabel(l))}</strong><span>${l.from!==s.leg.from?'from '+esc(l.from)+' ':''}${isBus(l)?'to '+esc(l.to):'towards '+esc(l.toward||l.to)}</span>${trouble(l)}${s.rode?`<span class="${gap<Math.max(4,need)?'late':''}">${gap} min change${gap<need?`, TfL allows ${need}`:''}</span>`:''}</span>${platform(l)||'<span></span>'}<span class="outs">${to.map(([ics,j])=>`<span class="${j.bad?'bad':''}"><b>${hm(j.arr)}</b>${s.dests.length>1?' '+esc(nameOf(ics)):' arrive'}</span>`).join('')}</span></button></li>`}).join('');
+    return`<li><button data-k="${esc(k)}" ${k===s.was?'aria-current="true"':''}><span class="when">${clock(l)}</span><span class="mid"><strong>${esc(lineLabel(l))}</strong><span>${l.from!==s.leg.from?'from '+esc(l.from)+' ':''}${isBus(l)?'to '+esc(l.to):'towards '+esc(l.toward||l.to)}</span>${trouble(l)}${s.rode?`<span class="${gap<Math.max(4,need)?'late':''}">${minutes(gap)} to change${gap<need?`, TfL allows ${need}`:''}</span>`:''}</span>${platform(l)||'<span></span>'}<span class="outs">${to.map(([ics,j])=>`<span class="${j.bad?'bad':''}"><b>${hm(j.arr)}</b>${s.dests.length>1?' '+esc(nameOf(ics)):' arrive'}</span>`).join('')}</span></button></li>`}).join('');
   $('swm').textContent=s.busy?'Finding trains':s.fail?'Trains did not load. Try again.':s.opts.size?'':'No other trains found yet.';
   $('later').disabled=s.busy;$('later').textContent=s.fail?'Try again':'Later trains';
 }
