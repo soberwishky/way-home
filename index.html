@@ -43,11 +43,14 @@ document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme:dar
   </div>
   <div class="notes" role="status"><span id="zonenote"></span><span id="trainnote"></span></div>
   <p id="msg" role="status" hidden></p>
-  <section id="bestbox" aria-labelledby="besth" hidden><h2 id="besth">Quickest</h2><div id="best"></div></section>
-  <section aria-labelledby="h1"><h2 id="h1">All three stations</h2><div id="home"></div></section>
-  <section aria-labelledby="h2"><h2 id="h2">East Croydon</h2><div id="ecr"></div></section>
+  <div id="pager">
+  <section id="p0" role="tabpanel" aria-labelledby="besth"><h2 id="besth">Quickest</h2><div id="best"></div></section>
+  <section id="p1" role="tabpanel" aria-labelledby="h1"><h2 id="h1">All three stations</h2><div id="home"></div></section>
+  <section id="p2" role="tabpanel" aria-labelledby="h2"><h2 id="h2">East Croydon</h2><div id="ecr"></div></section>
+  </div>
   <p id="keynote" hidden>Southern platforms and delays need a free National Rail key. <button id="addkey" class="link">Add key</button></p>
 </main>
+<nav id="dock"><div id="tabs" role="tablist" aria-label="Cards"><button role="tab" aria-controls="p0">Quickest</button><button role="tab" aria-controls="p1">All three</button><button role="tab" aria-controls="p2">East Croydon</button></div></nav>
 <dialog id="dlg" aria-labelledby="dt">
   <form id="keyform">
     <h2 id="dt">Settings</h2>
