@@ -202,3 +202,5 @@ h3.num,.fold strong.num{margin-left:-.5px}
 .part,.ride .part,.mid>.part{color:var(--ink);font-weight:600}
 .go>.part{display:block;margin-top:5px;font-size:14px;line-height:19px}
 .mini .node>.ride .part{flex-basis:100%}
+/* Time to change always stays on one line. The spare width on the left is only for very long waits. */
+.gap{white-space:nowrap;font-size:12px;letter-spacing:-.01em;margin-left:-14px}
