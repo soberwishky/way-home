@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Way Home</title>
+<meta name="description" content="Fastest trains from London to Upper Warlingham, Coulsdon South, Whyteleafe and East Croydon.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Way Home">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#f3f5f4">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<script>
+try{var t=localStorage.getItem('theme')}catch(e){}
+document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Way Home</h1>
+    <button id="refresh" class="quiet" aria-label="Refresh now"><span id="stamp">Not updated yet</span></button>
+    <button id="theme" class="icon" aria-label="Switch to dark mode"></button>
+    <button id="settings" class="icon" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 8h9m5 0h2M4 16h2m5 0h9"/><circle cx="15.5" cy="8" r="2.5"/><circle cx="8.5" cy="16" r="2.5"/></svg></button>
+  </div>
+  <form id="search" role="search" autocomplete="off">
+    <input id="q" type="text" enterkeyhint="search" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="Station, address or postcode" aria-label="Starting from" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
+    <button type="button" id="locate" aria-label="Use current location"><svg viewBox="0 0 24 24"><path d="M20.5 3.5 3.5 10.6l7.2 2.7 2.7 7.2z"/></svg></button>
+    <ul id="results" role="listbox" hidden></ul>
+  </form>
+</header>
+<main>
+  <button id="when" type="button">Leave now</button>
+  <div class="chips" role="group" aria-label="Route options">
+    <label><input id="avoid" type="checkbox"><span>Avoid Zone 1</span></label>
+    <label><input id="trains" type="checkbox"><span>Train only</span></label>
+    <label><input id="quick" type="checkbox"><span>Tight changes</span></label>
+  </div>
+  <div class="notes" role="status"><span id="zonenote"></span><span id="trainnote"></span></div>
+  <p id="msg" role="status" hidden></p>
+  <section id="bestbox" aria-labelledby="besth" hidden><h2 id="besth">Quickest</h2><div id="best"></div></section>
+  <section aria-labelledby="h1"><h2 id="h1">All three stations</h2><div id="home"></div></section>
+  <section aria-labelledby="h2"><h2 id="h2">East Croydon</h2><div id="ecr"></div></section>
+  <p id="keynote" hidden>Southern platforms and delays need a free National Rail key. <button id="addkey" class="link">Add key</button></p>
+</main>
+<dialog id="dlg" aria-labelledby="dt">
+  <form id="keyform">
+    <h2 id="dt">Settings</h2>
+    <label class="switch"><span>26-30 Railcard<small>A third off off-peak fares, on Oyster only</small></span><input id="railcard" type="checkbox" role="switch"></label>
+    <h3>National Rail live data</h3>
+    <p>Tube and most Thameslink platforms work already. Southern trains need your own free key.</p>
+    <ol>
+      <li>Register at <a href="https://raildata.org.uk" target="_blank" rel="noopener">raildata.org.uk</a>.</li>
+      <li>Subscribe to the product called Live Departure Board.</li>
+      <li>Copy the consumer key from its Specification tab.</li>
+    </ol>
+    <label for="key">Consumer key</label>
+    <input id="key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <p class="small">The key is stored on this phone and sent only to raildata.org.uk.</p>
+    <p id="keymsg" role="status"></p>
+    <div class="acts"><button type="button" id="cancel">Close</button><button type="submit" id="save" class="primary">Save and test</button></div>
+  </form>
+</dialog>
+<dialog id="whendlg" class="sheet" aria-labelledby="wh">
+  <form id="whenform">
+    <div class="shead"><h2 id="wh">When</h2><button id="whenx" type="button" class="icon" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div id="modes" class="opts"><button type="button" data-m="now">Leave now</button><button type="button" data-m="leave">Leave at</button><button type="button" data-m="arrive">Arrive by</button></div>
+    <div id="clock"><select id="td" aria-label="Day"></select><select id="th" aria-label="Hour"></select><span>:</span><select id="tm" aria-label="Minute"></select></div>
+    <p id="whenmsg" role="status" class="late"></p>
+    <button class="primary big">Show trains</button>
+  </form>
+</dialog>
+<dialog id="swap" class="sheet" aria-labelledby="swh">
+  <div class="shead"><div><h2 id="swh"></h2><p id="sws" class="small"></p></div><button id="swx" class="icon" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <ul id="swl"></ul><p id="swm" role="status"></p>
+  <button id="later" type="button">Later trains</button>
+</dialog>
+<script src="crs.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
