@@ -204,3 +204,7 @@ h3.num,.fold strong.num{margin-left:-.5px}
 .mini .node>.ride .part{flex-basis:100%}
 /* Time to change always stays on one line. The spare width on the left is only for very long waits. */
 .gap{white-space:nowrap;font-size:12px;letter-spacing:-.01em;margin-left:-14px}
+/* iOS 27 blurs whatever sits under the status bar. A solid, full-width strip and header at the very top prevent it in Safari.
+   In the home screen app the page must also start below the status bar, so index.html sets no status bar style. */
+body::before{content:"";position:fixed;z-index:4;inset:0 0 auto;height:max(8px,env(safe-area-inset-top));background:var(--bg)}
+header{--pad:max(16px,env(safe-area-inset-left),env(safe-area-inset-right));margin:0 calc(-1*var(--pad));padding-left:var(--pad);padding-right:var(--pad)}
