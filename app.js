@@ -36,8 +36,10 @@ async function getJSON(url,opt={}){
 let when={mode:'now',t:0};
 /* A chosen time that has gone by means now. */
 function checkWhen(){if(when.mode!=='now'&&when.t<now()-MIN)when={mode:'now',t:0}}
-const timing=()=>when.mode==='now'?{}:{at:when.t,arrive:when.mode==='arrive'};
-const start0=()=>when.mode==='leave'?Math.max(now(),when.t):now();
+/* Going out, the app is opened before setting off for the station, so the soonest train to suggest is 15 minutes away */
+const AHEAD=15,ahead=()=>now()+(outbound?AHEAD*MIN:0),soon=()=>outbound?`Leave in ${AHEAD} mins`:'Leave now';
+const timing=()=>when.mode==='now'?(outbound?{at:ahead()}:{}):{at:when.t,arrive:when.mode==='arrive'};
+const start0=()=>when.mode==='leave'?Math.max(now(),when.t):ahead();
 const far=t=>t-now()>120*MIN;
 
 /* TfL's planner usually answers in 2 seconds but sometimes takes 25. If it is slow, ask again and use whichever comes first. */
@@ -789,7 +791,7 @@ function setOut(v){
   if(!origin&&was&&!was.gps){origin=was;store.set(outbound?'dest':'origin',was)}
   run++;loading=false;updated=0;document.body.classList.remove('busy');
   data=null;picks={};fare=null;for(const k in customs)delete customs[k];saveCustoms();
-  closeList();say('');recall();showOut();showOrigin();render();stamp();refresh();
+  closeList();say('');recall();showOut();showOrigin();showWhen();render();stamp();refresh();
 }
 function showOut(){
   document.body.classList.toggle('out',outbound);
@@ -835,7 +837,7 @@ $('results').addEventListener('click',e=>{const li=e.target.closest('li');if(li)
 
 /* ---------- Choosing a time ---------- */
 const pad=n=>String(n).padStart(2,'0');
-function showWhen(){$('when').textContent=when.mode==='now'?'Leave now':`${when.mode==='leave'?'Leave':'Arrive by'} ${dayName(when.t).replace('at ','')}${hm(when.t)}`}
+function showWhen(){$('modes').firstElementChild.textContent=soon();$('when').textContent=when.mode==='now'?soon():`${when.mode==='leave'?'Leave':'Arrive by'} ${dayName(when.t).replace('at ','')}${hm(when.t)}`}
 $('th').innerHTML=Array.from({length:24},(_,i)=>`<option value="${i}">${pad(i)}</option>`).join('');
 $('tm').innerHTML=Array.from({length:12},(_,i)=>`<option value="${i*5}">${pad(i*5)}</option>`).join('');
 let mode='now';

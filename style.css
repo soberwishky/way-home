@@ -218,3 +218,4 @@ header{--pad:max(16px,env(safe-area-inset-left),env(safe-area-inset-right));marg
 .pick .more{padding:0 14px 14px}.more .opts{margin-top:2px}
 .pick.none .name strong::after{content:none}
 .out .top h3{font-size:22px;line-height:32px}
+.go>span:not([class]){display:block;margin-top:5px;font-size:14px;line-height:19px;color:var(--dim)}
