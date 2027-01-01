@@ -479,10 +479,10 @@ $('tabs').addEventListener('keydown',e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.k
 $('tabs').addEventListener('pointerdown',e=>{drag={x:e.clientX}});
 $('tabs').addEventListener('pointermove',e=>{
   if(!drag||(!drag.on&&Math.abs(e.clientX-drag.x)<6))return;
-  if(!drag.on){drag.on=true;$('tabs').setPointerCapture(e.pointerId);pager.style.scrollSnapType='none'}
+  if(!drag.on){drag.on=true;$('tabs').classList.add('held');$('tabs').setPointerCapture(e.pointerId);pager.style.scrollSnapType='none'}
   const b=$('tabs').getBoundingClientRect();pager.scrollLeft=((e.clientX-b.left)/b.width*cards()-.5)*wide();
 });
-for(const t of['pointerup','pointercancel'])$('tabs').addEventListener(t,()=>{const on=drag?.on;drag=null;if(on){go(page);slide()}});
+for(const t of['pointerup','pointercancel'])$('tabs').addEventListener(t,()=>{const on=drag?.on;drag=null;$('tabs').classList.remove('held');if(on){go(page);slide()}});
 
 /* ---------- Drawing ---------- */
 const HOMEKEY='home',open={[ECR[0].ics]:true};
