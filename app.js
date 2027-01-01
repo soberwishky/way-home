@@ -591,10 +591,10 @@ const chips=(key,gs,g)=>customs[key]?.g?`<div class="opts"><button data-key="${k
 /* Five first trains to show, always including the chosen one: the soonest five, or the last five when arriving by a time */
 const near5=(gs,g)=>{const at=gs.indexOf(g),n=gs.length,i=when.mode==='arrive'?Math.min(Math.max(0,n-5),Math.max(0,at)):Math.max(0,at-4);return gs.slice(i,i+5)};
 let groups={};
-function current(key){return customs[key]?.g||groups[key]?.find(g=>g.k===picks[key])||(groups[key]?.length?(quick&&key===HOMEKEY&&when.mode!=='arrive'&&(topPick(PURLEY)||topPick())?.g)||firstBest(groups[key]):null)}
-/* The one quickest way: soonest arrival, or the latest departure when arriving by a time. skip leaves one station out. */
-function topPick(skip){
-  const all=(outbound?HOME.map(h=>h.ics):[HOMEKEY]).flatMap(k=>groups[k]||[]).flatMap(g=>g.list.filter(x=>!x.j.bad&&x.ics!==skip).map(x=>({g,...x}))),min=t=>Math.floor(t/MIN),n=x=>x.j.legs.filter(ride).length;
+function current(key){return customs[key]?.g||groups[key]?.find(g=>g.k===picks[key])||(groups[key]?.length?(quick&&key===HOMEKEY&&when.mode!=='arrive'&&(topPick(x=>x.ics!==PURLEY)||topPick())?.g)||firstBest(groups[key]):null)}
+/* The one quickest way: soonest arrival, or the latest departure when arriving by a time. ok narrows the choice. */
+function topPick(ok=()=>true){
+  const all=(outbound?HOME.map(h=>h.ics):[HOMEKEY]).flatMap(k=>groups[k]||[]).flatMap(g=>g.list.filter(x=>!x.j.bad&&ok(x)).map(x=>({g,...x}))),min=t=>Math.floor(t/MIN),n=x=>x.j.legs.filter(ride).length;
   if(!all.length)return null;
   const top=all.reduce((p,q)=>((when.mode==='arrive'?min(q.g.dep)-min(p.g.dep)||min(p.j.arr)-min(q.j.arr):min(p.j.arr)-min(q.j.arr)||min(q.g.dep)-min(p.g.dep))||n(p)-n(q))>0?q:p);
   if(!quick||when.mode==='arrive')return top;
@@ -610,7 +610,7 @@ function leaving(t,walk){const w=Math.round((t-now())/MIN),d=dayName(t);if(outbo
 const span=j=>`<span class="arr span${j.bad?' bad':''}">${ride(j.legs[0])?clock(j.legs[0]):`<time>${hm(j.dep)}</time>`}<i role="img" aria-label="to">→</i>${hm(j.arr)}</span>`;
 function topCard(){
   const b=topPick();if(!b)return'';
-  const p=price({list:[{j:b.j}]}),o=outbound&&!data.partial&&topPick(b.ics);
+  const p=price({list:[{j:b.j}]}),o=outbound&&!data.partial&&topPick(x=>Math.floor(x.j.dep/MIN)>Math.floor(b.j.dep/MIN));  // what to catch if you miss it, so it must leave later
   return`<article class="top"><div class="name"><h3>${outbound?'From ':''}${esc(nameOf(b.ics))}</h3>${outbound?span(b.j):`<span class="arr">${hm(b.j.arr)}</span>`}</div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${miniLine(b.j)}${o?`<p class="sub next">Next best: ${esc(nameOf(o.ics))}, ${clock(firstRide(o.j))} to ${hm(o.j.arr)}</p>`:''}</article>`;
 }
 /* Only where to change. The times and trains are in the timeline when the card is opened. */
