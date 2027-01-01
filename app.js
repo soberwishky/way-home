@@ -613,6 +613,11 @@ function topCard(){
   const p=price({list:[{j:b.j}]}),o=outbound&&!data.partial&&topPick(b.ics);
   return`<article class="top"><div class="name"><h3>${outbound?'From ':''}${esc(nameOf(b.ics))}</h3>${outbound?span(b.j):`<span class="arr">${hm(b.j.arr)}</span>`}</div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${miniLine(b.j)}${o?`<p class="sub next">Next best: ${esc(nameOf(o.ics))}, ${clock(firstRide(o.j))} to ${hm(o.j.arr)}</p>`:''}</article>`;
 }
+/* Only where to change. The times and trains are in the timeline when the card is opened. */
+function brief(j){
+  const r=j.legs.filter(ride).slice(1),w=j.legs.at(-1);
+  return[r.length?'Change at '+words(r.map(l=>l.from)):'',ride(j.legs[0])&&!ride(w)?`${r.length?'then w':'W'}alk ${minutes(Math.round((w.arr-w.dep)/MIN))}`:''].filter(Boolean).join(', ');
+}
 /* Going out: one row for each station, best first. Each opens to its own trains. */
 function outCard(){
   const at=d=>{const g=groups[d.dest.ics];return g?.length?firstBest(g).list[0].j:null},sort=(x,y)=>when.mode==='arrive'?y.dep-x.dep||x.arr-y.arr:x.arr-y.arr||y.dep-x.dep;
@@ -621,7 +626,7 @@ function outCard(){
   return`<ul class="ends stations" aria-label="Your stations, quickest first">${rows.filter(r=>r.j||!(r.d.err||r.d.stale)).map(({d})=>{
     const key=d.dest.ics,g=current(key),name=`<strong>${esc(d.dest.name)}</strong>`;
     if(!g)return`<li class="pick none"><div class="go"><span class="name">${name}</span><span class="line">${d.here?'This is your destination':d.wait?'Finding trains':'No train route found right now'}</span></div></li>`;
-    const j=g.list[0].j,f=firstRide(j),on=!!open[key],h=how(j.legs.slice(j.legs.indexOf(f)));
+    const j=g.list[0].j,f=firstRide(j),on=!!open[key],h=brief(j);
     const line=ride(f)?`${f===j.legs[0]?'':clock(f)}${pill(f)}${platform(f)}<span class="to">${esc(heading(f))}</span>`:`<span>Walk ${minutes(Math.round((j.arr-j.dep)/MIN))}</span>`;
     return`<li class="pick${on?' on':''}"><button class="go" data-open="${key}" aria-expanded="${on}"><span class="name">${name}${span(j)}</span><span class="line">${line}</span>${ride(f)?seat(f)+trouble(f):''}${h?`<span class="then">${esc(h)}</span>`:''}</button>${on?`<div class="more">${chips(key,groups[key],g)}</div>`+timeline(j.legs.map((l,i)=>({...l,i})),key):''}</li>`}).join('')}</ul>${gone.length?`<p class="sub late gone">${esc(words(gone.map(d=>d.dest.name)))} did not update.</p>`:''}`;
 }
