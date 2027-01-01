@@ -82,7 +82,7 @@ h4{font-size:15px;font-weight:600;color:var(--dim);margin:18px 0 8px}
 .rival{display:block;width:100%;min-height:44px;padding:4px 14px 10px;text-align:left;font-size:14.5px;font-weight:600;color:var(--dim)}
 .rival.fast{color:var(--late)}
 .pick .tl{margin:0;padding:4px 14px 12px}
-.pick .rail b{--card:var(--bg)}
+.pick:not(.stations *) .rail b{--card:var(--bg)}
 .verdict{background:var(--bg);border-radius:14px;padding:12px 14px 6px;margin-bottom:18px}
 .verdict>strong{font-size:15.5px;font-weight:650}
 .verdict button{display:grid;grid-template-columns:52px 1fr;width:100%;min-height:44px;padding:8px 0;text-align:left;font-size:15px;line-height:22px}
@@ -232,3 +232,13 @@ header{--pad:max(16px,env(safe-area-inset-left),env(safe-area-inset-right));marg
 @media(prefers-reduced-motion:reduce){#tabs::before{transition:none}}
 @media(prefers-reduced-transparency:reduce){#tabs{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#tabs{background:var(--card)}}
+/* Going out, each station is a card of its own */
+.stations{margin-bottom:12px}
+.stations .pick{background:var(--card);border-radius:20px}
+.stations .go{padding:12px 16px 14px}.stations .tl{padding:4px 16px 14px}.stations .more{padding:0 16px 14px}
+.stations .name{flex-wrap:wrap;gap:0 10px}.stations .to{flex-basis:auto;margin:0}
+.gone{padding:0 16px 12px}
+.span{display:flex;align-items:baseline}
+.span i{font-style:normal;font-weight:500;color:var(--dim);margin:0 6px}
+.span s{font-size:15px;font-weight:600;margin-right:6px}
+.out .top .name{display:block}.out .top .arr{margin:0 0 2px -1px}

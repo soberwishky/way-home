@@ -606,22 +606,24 @@ function topPick(skip){
 }
 /* With a walk first, this is the latest time to set off, so it says "within" or "by" */
 function leaving(t,walk){const w=Math.round((t-now())/MIN),d=dayName(t);if(outbound)return w<-1?'Already left':w<=0?'Departs now':w<60?`Departs in ${minutes(w)}`:`Departs ${d}${hm(t)}`;return w<-1?'On the way':w<=0?'Leave now':w<60?`Leave ${walk?'within':'in'} ${minutes(w)}`:`Leave ${walk&&d==='at '?'by ':d}${hm(t)}`}
+/* Going out, when to be at the station matters as much as when you arrive, so both are shown alike */
+const span=j=>`<span class="arr span${j.bad?' bad':''}">${ride(j.legs[0])?clock(j.legs[0]):`<time>${hm(j.dep)}</time>`}<i role="img" aria-label="to">→</i>${hm(j.arr)}</span>`;
 function topCard(){
   const b=topPick();if(!b)return'';
   const p=price({list:[{j:b.j}]}),o=outbound&&!data.partial&&topPick(b.ics);
-  return`<article class="top"><div class="name"><h3>${outbound?'From ':''}${esc(nameOf(b.ics))}</h3><span class="arr">${hm(b.j.arr)}</span></div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${miniLine(b.j)}${o?`<p class="sub next">Next best: ${esc(nameOf(o.ics))}, ${clock(firstRide(o.j))} to ${hm(o.j.arr)}</p>`:''}</article>`;
+  return`<article class="top"><div class="name"><h3>${outbound?'From ':''}${esc(nameOf(b.ics))}</h3>${outbound?span(b.j):`<span class="arr">${hm(b.j.arr)}</span>`}</div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${miniLine(b.j)}${o?`<p class="sub next">Next best: ${esc(nameOf(o.ics))}, ${clock(firstRide(o.j))} to ${hm(o.j.arr)}</p>`:''}</article>`;
 }
 /* Going out: one row for each station, best first. Each opens to its own trains. */
 function outCard(){
   const at=d=>{const g=groups[d.dest.ics];return g?.length?firstBest(g).list[0].j:null},sort=(x,y)=>when.mode==='arrive'?y.dep-x.dep||x.arr-y.arr:x.arr-y.arr||y.dep-x.dep;
   const rows=data.map(d=>({d,j:at(d)})).sort((a,b)=>!a.j||!b.j?!a.j-!b.j:(a.j.bad-b.j.bad)||sort(a.j,b.j));
   const gone=data.filter(d=>d.stale||(d.err&&!d.js));
-  return`<article><ul class="ends" aria-label="Your stations, quickest first">${rows.filter(r=>r.j||!(r.d.err||r.d.stale)).map(({d})=>{
+  return`<ul class="ends stations" aria-label="Your stations, quickest first">${rows.filter(r=>r.j||!(r.d.err||r.d.stale)).map(({d})=>{
     const key=d.dest.ics,g=current(key),name=`<strong>${esc(d.dest.name)}</strong>`;
     if(!g)return`<li class="pick none"><div class="go"><span class="name">${name}</span><span class="line">${d.here?'This is your destination':d.wait?'Finding trains':'No train route found right now'}</span></div></li>`;
     const j=g.list[0].j,f=firstRide(j),on=!!open[key],h=how(j.legs.slice(j.legs.indexOf(f)));
-    const line=ride(f)?`${clock(f)}${pill(f)}${platform(f)}<span class="to">${esc(heading(f))}</span>`:`<span>Walk ${minutes(Math.round((j.arr-j.dep)/MIN))}</span>`;
-    return`<li class="pick${on?' on':''}"><button class="go" data-open="${key}" aria-expanded="${on}"><span class="name">${name}<span class="arr${j.bad?' bad':''}">${hm(j.arr)}</span></span><span class="line">${line}</span>${ride(f)?seat(f)+trouble(f):''}${h?`<span class="then">${esc(h)}</span>`:''}</button>${on?`<div class="more">${chips(key,groups[key],g)}</div>`+timeline(j.legs.map((l,i)=>({...l,i})),key):''}</li>`}).join('')}</ul>${gone.length?`<p class="sub late">${esc(words(gone.map(d=>d.dest.name)))} did not update.</p>`:''}</article>`;
+    const line=ride(f)?`${f===j.legs[0]?'':clock(f)}${pill(f)}${platform(f)}<span class="to">${esc(heading(f))}</span>`:`<span>Walk ${minutes(Math.round((j.arr-j.dep)/MIN))}</span>`;
+    return`<li class="pick${on?' on':''}"><button class="go" data-open="${key}" aria-expanded="${on}"><span class="name">${name}${span(j)}</span><span class="line">${line}</span>${ride(f)?seat(f)+trouble(f):''}${h?`<span class="then">${esc(h)}</span>`:''}</button>${on?`<div class="more">${chips(key,groups[key],g)}</div>`+timeline(j.legs.map((l,i)=>({...l,i})),key):''}</li>`}).join('')}</ul>${gone.length?`<p class="sub late gone">${esc(words(gone.map(d=>d.dest.name)))} did not update.</p>`:''}`;
 }
 function homeCard(){
   const ds=data.slice(0,N),g=current(HOMEKEY),gone=ds.filter(d=>d.err||d.stale),here=ds.find(d=>d.here);
