@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Way Home</title>
-<meta name="description" content="Fastest trains from London to Purley, Upper Warlingham, Coulsdon South, Whyteleafe and East Croydon.">
+<meta name="description" content="Fastest trains from London to Purley, Upper Warlingham, Coulsdon South, Whyteleafe and East Croydon, and back out from those stations.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Way Home">
@@ -28,6 +28,7 @@ document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme:dar
     <button id="settings" class="icon" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 8h9m5 0h2M4 16h2m5 0h9"/><circle cx="15.5" cy="8" r="2.5"/><circle cx="8.5" cy="16" r="2.5"/></svg></button>
   </div>
   <form id="search" role="search" autocomplete="off">
+    <button type="button" id="way"><span>From</span><svg viewBox="0 0 24 24"><path d="M8 19V5M4 9l4-4 4 4M16 5v14m-4-4 4 4 4-4"/></svg></button>
     <input id="q" type="text" enterkeyhint="search" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="Station, address or postcode" aria-label="Starting from" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
     <button type="button" id="locate" aria-label="Use current location"><svg viewBox="0 0 24 24"><path d="M20.5 3.5 3.5 10.6l7.2 2.7 2.7 7.2z"/></svg></button>
     <ul id="results" role="listbox" hidden></ul>

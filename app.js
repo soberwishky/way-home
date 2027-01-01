@@ -19,7 +19,10 @@ const zulu=s=>s?london(new Date(s)):null;
 const hm=t=>new Date(t).toISOString().slice(11,16);
 function near(str,ref){const m=/^(\d\d):?(\d\d)/.exec(str||'');if(!m)return null;let t=new Date(ref).setUTCHours(+m[1],+m[2],0,0);if(t-ref>432e5)t-=864e5;if(ref-t>432e5)t+=864e5;return t}
 
-let origin=store.get('origin'), run=0, updated=0, last=0, loading=false, data=null, picks={}, keyBad=false;
+/* The app works both ways. Going out, the place typed in is the destination and each of the home stations is a start.
+   Either way that place is kept in origin, and results are grouped by home station. */
+let outbound=!!store.get('out');
+let origin=store.get(outbound?'dest':'origin'), run=0, updated=0, last=0, loading=false, data=null, picks={}, keyBad=false;
 let key=store.get('rdmKey')||'', avoid=!!store.get('avoid');
 
 async function getJSON(url,opt={}){
@@ -57,7 +60,7 @@ const noTube=j=>j.legs.every(l=>/^(walking|national-rail|overground|elizabeth-li
 const walkable=j=>j.legs.every((l,i,x)=>l.mode!=='walking'||l.mins<=(i===0||i===x.length-1?FIRSTWALK:MIDWALK));
 const spot=()=>origin.lat.toFixed(5)+','+origin.lon.toFixed(5);
 const starts={};
-/* How to begin by train: from the station itself, on foot from its position (Leicester Square to Charing Cross), or not at all.
+/* How to begin by train, or going out, how to end: from the station itself, on foot from its position (Leicester Square to Charing Cross), or not at all.
    The first search finds out and the others wait for it. */
 function trainStart(k,get){
   return starts[k]||=(async()=>{
@@ -67,6 +70,12 @@ function trainStart(k,get){
 }
 async function journeys(dest,o={}){
   if(!trains||o.any)return routes(dest,o);
+  if(dest.place){
+    const get=(to,x=o)=>routes({...dest,to},{...x,modes:TRAINMODES}).then(js=>js.filter(j=>noTube(j)&&walkable(j)));
+    const s=await trainStart('to'+(origin.ics||spot()),to=>get(to,{...o,via:''}));
+    const js=s.from?await get(s.from):[];
+    return js.length?js:routes(dest,o);
+  }
   const get=(from,x=o)=>routes(dest,{...x,from,modes:TRAINMODES}).then(js=>js.filter(j=>noTube(j)&&walkable(j)));
   let from=o.from,js=[];
   if(!from){
@@ -77,28 +86,33 @@ async function journeys(dest,o={}){
   return js.length?js:routes(dest,o);
 }
 /* Walking from one of the stations to another is not a way of getting there by train */
-const hike=(legs,ics)=>{const l=legs.at(-1);return l?.mode==='walking'&&l.fromIcs!==ics&&HOME.some(h=>h.ics===l.fromIcs)};
+const isHome=ics=>HOME.some(h=>h.ics===ics);
+const between=l=>l?.mode==='walking'&&l.fromIcs!==l.toIcs&&isHome(l.fromIcs)&&isHome(l.toIcs);
+const hike=(legs,ics)=>{if(outbound)return between(legs[0])||between(legs.at(-1));const l=legs.at(-1);return l?.mode==='walking'&&l.fromIcs!==ics&&isHome(l.fromIcs)};
 const WHYTELEAFE='1001536';
-/* TfL offers a walk from Upper Warlingham in place of later trains to Whyteleafe, so when it does, ask for the trains, which all go through Purley */
+/* TfL offers a walk from Upper Warlingham in place of later trains to or from Whyteleafe, so when it does, ask for the trains, which all go through Purley */
 async function routes(dest,o={}){
   const js=await ask(dest,o),ok=js.filter(j=>!hike(j.legs,dest.ics));
-  if(ok.length===js.length||o.via||dest.ics!==WHYTELEAFE)return ok;
+  if(ok.length===js.length||o.via||(dest.ics!==WHYTELEAFE&&o.from!==WHYTELEAFE))return ok;
   const key=j=>j.legs.map(l=>l.line+l.sdep+l.toIcs).join(),have=new Set(ok.map(key));
   const more=await ask(dest,{...o,via:PURLEY}).catch(e=>{if(ok.length)return[];throw e});
   return[...ok,...more.filter(j=>!hike(j.legs,dest.ics)&&!have.has(key(j)))];
 }
 async function ask(dest,{via='',from=origin.ics||spot(),at=0,arrive=false,modes=RAILMODES}={}){
-  const u=`${TFL}/Journey/JourneyResults/${encodeURIComponent(from)}/to/${dest.ics}?journeyPreference=LeastTime${via?'&via='+via:''}${at?`&timeIs=${arrive?'Arriving':'Departing'}&date=${new Date(at).toISOString().slice(0,10).replace(/-/g,'')}&time=${hm(at).replace(':','')}`:''}`;
+  const u=`${TFL}/Journey/JourneyResults/${encodeURIComponent(from)}/to/${encodeURIComponent(dest.to||dest.ics||spot())}?journeyPreference=LeastTime${via?'&via='+via:''}${at?`&timeIs=${arrive?'Arriving':'Departing'}&date=${new Date(at).toISOString().slice(0,10).replace(/-/g,'')}&time=${hm(at).replace(':','')}`:''}`;
   let r;
   try{r=await planner(u+'&mode='+modes)}catch(e){if(e.status!==404)throw e;r={}}
   if(!r.journeys?.length&&!via&&modes===RAILMODES)try{r=await planner(u)}catch(e){if(e.status!==404)throw e;r={}}  // allow a bus when no station is within walking distance
-  return learn((r.journeys||[]).map(j=>({legs:j.legs.map((l,i,all)=>{
+  const js=learn((r.journeys||[]).map(j=>({legs:j.legs.map((l,i,all)=>{
     const o=l.routeOptions?.[0]||{};
     return {mode:l.mode.id,line:o.lineIdentifier?.id||'',lineName:o.name||l.mode.name,toward:clean(o.directions?.[0]),
       fromIcs:l.departurePoint.icsCode,toIcs:l.arrivalPoint.icsCode,lat:l.departurePoint.lat,lon:l.departurePoint.lon,toLat:l.arrivalPoint.lat,toLon:l.arrivalPoint.lon,fromId:l.departurePoint.naptanId||'',toId:l.arrivalPoint.naptanId||'',from:clean(l.departurePoint.commonName),to:clean(l.arrivalPoint.commonName),
       sdep:local(l.scheduledDepartureTime||l.departureTime),dep:local(l.departureTime),arr:local(l.arrivalTime),mins:l.duration,change:+l.interChangeDuration||0,changeTo:all[i+1]?.departurePoint.naptanId||'',
       zone:/walking|bus/.test(l.mode.id)?0:zoneOf([l.departurePoint.naptanId,l.arrivalPoint.naptanId,...(l.path?.stopPoints||[]).map(s=>s.id)])};
   }).filter(l=>!(l.mode==='walking'&&l.mins<1))})).filter(j=>j.legs.length));
+  // TfL names a typed address by its nearest house, so use the name that was chosen
+  if(dest.place)for(const j of js){const l=j.legs.at(-1);if(!ride(l)&&(!l.toIcs||dest.to===spot()))l.to=origin.name}
+  return js;
 }
 
 /* ---------- Live boards, each fetched once per refresh ---------- */
@@ -226,7 +240,7 @@ const DAY=new Date().toISOString().slice(0,10),useful=(u=>u?.day===DAY?u.v:{})(s
 /* Plainly inside Zone 1, where no route can avoid it */
 const central=(lat,lon)=>lat>51.4945&&lat<51.528&&lon>-.18&&lon<-.08;
 async function around(dest,start={},part){
-  const lat=start.lat??origin.lat,lon=start.lon??origin.lon,k=[lat.toFixed(2),lon.toFixed(2),dest.ics,trains].join();
+  const lat=start.lat??origin.lat,lon=start.lon??origin.lon,k=[lat.toFixed(2),lon.toFixed(2),dest.place?'from'+start.from:dest.ics,trains].join();
   const src=useful[k]||(central(lat,lon)?['']:['',...gateways(lat,lon)]);
   const rs=await Promise.allSettled(src.map(via=>journeys(dest,{...start,via}).then(js=>{const ok=js.filter(j=>!worst(j.legs));if(part&&ok.length)part(ok);return js})));
   if(rs.every(r=>r.status==='rejected'))throw rs[0].reason;
@@ -248,12 +262,14 @@ async function keepCustom(k){
   if(Object.values(by).every(j=>j.arr<now()-5*MIN)){delete customs[k];saveCustoms()}else c.g=unit(by,'own');
 }
 const tidy=js=>{const seen=new Set();return js.sort(rank).filter(j=>!seen.has(j.id)&&seen.add(j.id)).slice(0,8)};
+/* Routes between a home station and the place typed in, in the direction chosen */
+const plan=(ics,o)=>{const d=outbound?{ics:origin.ics,place:true}:{ics};return avoid?around(d,outbound?{...o,lat:origin.lat,lon:origin.lon}:o,o.part):journeys(d,o)};
 /* part is called with early results, before every source has answered */
 async function load(dest,part){
   if(origin.ics===dest.ics)return{dest,here:true};
   let early=[];
   const some=part&&(async js=>{early=tidy([...early,...await Promise.all(js.map(j=>enrich({legs:j.legs.map(l=>({...l}))})))]);part({dest,js:early,wait:true})});
-  const js=await(avoid?around(dest,timing(),some):journeys(dest,timing()));
+  const js=await plan(dest.ics,{...timing(),...(outbound?{from:dest.ics}:{}),part:some});
   return{dest,js:tidy(await Promise.all(js.map(enrich)))};
 }
 
@@ -283,7 +299,7 @@ async function onward(js){
   const o=when.mode==='arrive'?timing():{at:Math.ceil(Math.min(...ok.map(j=>j.arr))/MIN+3)*MIN};
   return(await Promise.all(HOME.map(async d=>{try{return(await Promise.all((await journeys(d,{from:ECR[0].ics,...o})).map(enrich))).map(j=>({j,ics:d.ics}))}catch{return[]}}))).flat();
 }
-const setup=()=>['3',origin.ics||(origin.gps?'gps':origin.lat+','+origin.lon),avoid,trains,quick,when.mode,when.t].join('|');
+const setup=()=>['4',outbound,origin.ics||(origin.gps?'gps':origin.lat+','+origin.lon),avoid,trains,quick,when.mode,when.t].join('|');
 async function refresh(){
   if(!origin)return;
   const me=++run;loading=true;last=Date.now();checkWhen();showWhen();document.body.classList.add('busy');stamp();
@@ -291,7 +307,7 @@ async function refresh(){
     try{const p=await position(30000);if(me!==run)return;const o=gpsOrigin(p);if(o)origin=o;else if(!data){loading=false;document.body.classList.remove('busy');say('You appear to be outside London. Enter a London starting point.');stamp();return}}catch{}
   }
   cache=new Map();
-  const all=[...HOME,...ECR],old=data&&!data.partial?data:null;
+  const all=outbound?HOME:[...HOME,...ECR],old=data&&!data.partial?data:null;
   // With nothing on screen, show each answer as it lands. Otherwise keep the old results until the new ones are complete.
   const live=old?null:all.map(dest=>({dest,js:[],wait:true}));
   const paint=()=>{if(live&&me===run&&live.some(d=>d.js?.length)){data=live;data.partial=true;render()}};
@@ -303,7 +319,7 @@ async function refresh(){
     return d;
   }));
   if(me!==run)return;
-  await sooner(res.filter(x=>x.status==='fulfilled').map(x=>x.value)).catch(()=>{});if(me!==run)return;
+  if(!outbound)await sooner(res.filter(x=>x.status==='fulfilled').map(x=>x.value)).catch(()=>{});if(me!==run)return;
   await Promise.all(Object.keys(customs).map(k=>keepCustom(k).catch(()=>{})));if(me!==run)return;
   loading=false;document.body.classList.remove('busy');
   const failed=res.filter(r=>r.status==='rejected');
@@ -380,7 +396,7 @@ function purley({j,ics}){
 }
 function group(ds,extra=[],next=[]){
   let all=ds.flatMap(d=>(d.js||[]).map(j=>({j,ics:d.dest.ics})));
-  if(ds.some(d=>d.dest.ics===PURLEY&&!d.here)){all=[...all,...all.flatMap(purley)];next=[...next,...next.flatMap(purley)]}
+  if(!outbound&&ds.some(d=>d.dest.ics===PURLEY&&!d.here)){all=[...all,...all.flatMap(purley)];next=[...next,...next.flatMap(purley)]}
   if(trains){const ok=new Set([...all,...(all.some(x=>noTube(x.j))?next:[])].filter(x=>noTube(x.j)).map(x=>x.ics));all=all.filter(x=>noTube(x.j)||!ok.has(x.ics))}
   const strict=new Set(all.filter(x=>fits(x.j)).map(x=>x.ics)),gs=new Map(),via=new Set(next.map(x=>x.j));
   all=all.filter(x=>fits(x.j)||!strict.has(x.ics));extra=extra.filter(j=>fits(j));next=next.filter(x=>fits(x.j));
@@ -414,7 +430,7 @@ function unit(by,k){
   const list=Object.entries(by).map(([ics,j])=>({ics,j})).sort((a,b)=>(a.j.bad-b.j.bad)||a.j.arr-b.j.arr);
   return{k,by,list,dep:Math.min(...list.map(x=>x.j.dep)),wins:[],all:false};
 }
-/* Purley is on the way to most of the others, so the soonest train there should not decide which train to suggest */
+/* Purley is on the way to most of the others, so the soonest train there should not decide which train to suggest for all four */
 const lead=g=>g.list.find(x=>x.ics!==PURLEY)||g.list[0],onlyPurley=g=>lead(g).ics===PURLEY;
 const firstBest=gs=>when.mode==='arrive'?gs.reduce((a,b)=>(b.list.length-a.list.length||b.dep-a.dep)>0?b:a):gs.reduce((a,b)=>{const x=lead(a).j,y=lead(b).j;return(onlyPurley(b)-onlyPurley(a)||(y.bad-x.bad)||Math.floor(y.arr/MIN)-Math.floor(x.arr/MIN)||(b.all?0:1)-(a.all?0:1)||a.dep-b.dep)<0?b:a});
 /* The part of the trip every destination shares. If one stays on a train that another leaves, the shared part ends where the first gets off. */
@@ -434,8 +450,9 @@ function split(g){
 
 /* ---------- Cards side by side, moved by swiping or by the slider at the bottom ---------- */
 const pager=$('pager'),panels=[...pager.children],tabs=[...$('tabs').querySelectorAll('button')];
+const cards=()=>outbound?2:3;  // East Croydon has a card only on the way home
 let page=0,settled=0,settling,drag=null;
-const wide=()=>pager.clientWidth||1,spotOf=()=>Math.min(panels.length-1,Math.max(0,pager.scrollLeft/wide()));
+const wide=()=>pager.clientWidth||1,spotOf=()=>Math.min(cards()-1,Math.max(0,pager.scrollLeft/wide()));
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 function slide(){
   const x=spotOf();page=Math.round(x);
@@ -456,12 +473,12 @@ pager.addEventListener('scroll',slide,{passive:true});
 new ResizeObserver(slide).observe(panels[0]);new ResizeObserver(slide).observe(panels[1]);new ResizeObserver(slide).observe(panels[2]);
 addEventListener('resize',()=>{pager.scrollLeft=settled*wide();slide()});
 $('tabs').addEventListener('click',e=>{const i=tabs.indexOf(e.target.closest('button'));if(i>=0)go(i)});
-$('tabs').addEventListener('keydown',e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(!d)return;const i=Math.min(2,Math.max(0,page+d));go(i);tabs[i].focus()});
+$('tabs').addEventListener('keydown',e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(!d)return;const i=Math.min(cards()-1,Math.max(0,page+d));go(i);tabs[i].focus()});
 $('tabs').addEventListener('pointerdown',e=>{drag={x:e.clientX}});
 $('tabs').addEventListener('pointermove',e=>{
   if(!drag||(!drag.on&&Math.abs(e.clientX-drag.x)<6))return;
   if(!drag.on){drag.on=true;$('tabs').setPointerCapture(e.pointerId);pager.style.scrollSnapType='none'}
-  const b=$('tabs').getBoundingClientRect();pager.scrollLeft=((e.clientX-b.left)/b.width*3-.5)*wide();
+  const b=$('tabs').getBoundingClientRect();pager.scrollLeft=((e.clientX-b.left)/b.width*cards()-.5)*wide();
 });
 for(const t of['pointerup','pointercancel'])$('tabs').addEventListener(t,()=>{const on=drag?.on;drag=null;if(on){go(page);slide()}});
 
@@ -476,6 +493,7 @@ const heading=l=>isBus(l)||!l.toward?'to '+l.to:'towards '+l.toward;
 const partOf=l=>{const p=l.part;return!p?'':p.where?`${p.where} ${p.n?p.n+' coaches':'part'}, splits at ${p.at}`:`splits at ${p.at}, check you are in the ${p.end} part`};
 const seat=l=>{const t=partOf(l);return t?`<span class="part">${esc(t[0].toUpperCase()+t.slice(1))}</span>`:''};
 const late=l=>timed(l)&&l.live&&!l.stay?Math.round((l.dep-l.sdep)/MIN):0;
+const startName=l=>outbound?l.from:origin?.name||'Start';
 const nameOf=ics=>[...HOME,...ECR].find(d=>d.ics===ics).name;
 /* Quiet when all is well: a green time is live and on time. Words appear only when something is wrong. */
 const tone=l=>l.cancelled||l.missed?'bad':l.stay?'':l.unknownDelay||late(l)>0?'late':l.live&&!l.stay?'ok':'';
@@ -505,7 +523,7 @@ function changing(p,n,walk=0){
 function timeline(L,who){
   return`<ol class="tl">${[...L,null].map((n,k)=>{
     const p=L[k-1],gap=p&&n?Math.round((n.dep-p.arr)/MIN):0,two=gap>=1,m=n?Math.max(0,Math.round((n.arr-n.dep)/MIN)):0;
-    const name=!p?(!ride(n)?origin?.name||'Start':n.from):n&&ride(n)?n.from:p.to,ch=two&&ride(n)&&ride(p)&&!n.stay?changing(p,n):null,tight=ch?.tight;
+    const name=!p?(!ride(n)?startName(n):n.from):n&&ride(n)?n.from:p.to,ch=two&&ride(n)&&ride(p)&&!n.stay?changing(p,n):null,tight=ch?.tight;
     const info=!n?'':ride(n)?`<div class="ride">${n.stay?'Stay on, ':''}${esc(lineLabel(n))} ${esc(heading(n))}${seat(n)}${ch&&ch.gap<ch.need?`<span class="late">TfL allows ${ch.need} to change</span>`:''}${trouble(n)}${n.reason&&tone(n)&&tone(n)!=='ok'?`<span>${esc(n.reason)}</span>`:''}${n.stay?'':`<button class="swap" data-who="${who}" data-i="${n.i}" aria-label="See other trains instead of the ${called(n)} from ${esc(n.from)}">Other trains</button>`}</div>`:`<div class="ride">Walk ${minutes(m)}</div>`;
     return`<li class="node${two?' two':''}${two&&late(n)>0?' moved':''}${n?'':' end'}"${n?` style="min-height:${ride(n)?Math.round(92+Math.min(m,50)*.4):60}px"`:''}><div class="when">${two?`<span class="was">${hm(p.arr)}</span><span class="gap${tight?' late':''}" aria-label="${minutes(gap)} to change">${minutes(gap)}</span>`:''}${n?clock(n):`<time>${hm(p.arr)}</time>`}</div><div class="rail">${half(p,'up')}${n?half(n,'down'):''}<b></b></div><div class="place"><strong>${esc(name)}</strong>${info}</div>${n?platform(n):''}</li>`;
   }).join('')}</ol>`;
@@ -519,7 +537,7 @@ function miniLine(j){
   L.forEach((l,i)=>{
     if(!ride(l)){
       if(prev&&L.slice(i+1).some(ride)){walk+=mins(l);return}
-      if(!i)node(l.dep,null,origin?.name||'Start','',foot('down'));
+      if(!i)node(l.dep,null,startName(l),'',foot('down'));
       const n=L[i+1],spare=n?Math.round((n.dep-l.arr)/MIN):0;
       if(prev)node(prev.arr,null,prev.to,half(prev,'up'),foot('down'));
       link(`Walk ${minutes(mins(l))}${n&&spare>0?`, ${minutes(spare)} to spare`:''}`);prev=null;return;
@@ -571,11 +589,10 @@ const chips=(key,gs,g)=>customs[key]?.g?`<div class="opts"><button data-key="${k
 /* Five first trains to show, always including the chosen one: the soonest five, or the last five when arriving by a time */
 const near5=(gs,g)=>{const at=gs.indexOf(g),n=gs.length,i=when.mode==='arrive'?Math.min(Math.max(0,n-5),Math.max(0,at)):Math.max(0,at-4);return gs.slice(i,i+5)};
 let groups={};
-function current(key){return customs[key]?.g||groups[key]?.find(g=>g.k===picks[key])||(groups[key]?.length?(quick&&key===HOMEKEY&&when.mode!=='arrive'&&topPick()?.g)||firstBest(groups[key]):null)}
-/* The one quickest way home: soonest arrival, or the latest departure when arriving by a time.
-   Purley is left out, as it would nearly always win, unless it is the only station with a train. */
-function topPick(){
-  const any=(groups[HOMEKEY]||[]).flatMap(g=>g.list.filter(x=>!x.j.bad).map(x=>({g,...x}))),rest=any.filter(x=>x.ics!==PURLEY),all=rest.length||data.partial?rest:any,min=t=>Math.floor(t/MIN),n=x=>x.j.legs.filter(ride).length;
+function current(key){return customs[key]?.g||groups[key]?.find(g=>g.k===picks[key])||(groups[key]?.length?(quick&&key===HOMEKEY&&when.mode!=='arrive'&&(topPick(PURLEY)||topPick())?.g)||firstBest(groups[key]):null)}
+/* The one quickest way: soonest arrival, or the latest departure when arriving by a time. skip leaves one station out. */
+function topPick(skip){
+  const all=(outbound?HOME.map(h=>h.ics):[HOMEKEY]).flatMap(k=>groups[k]||[]).flatMap(g=>g.list.filter(x=>!x.j.bad&&x.ics!==skip).map(x=>({g,...x}))),min=t=>Math.floor(t/MIN),n=x=>x.j.legs.filter(ride).length;
   if(!all.length)return null;
   const top=all.reduce((p,q)=>((when.mode==='arrive'?min(q.g.dep)-min(p.g.dep)||min(p.j.arr)-min(q.j.arr):min(p.j.arr)-min(q.j.arr)||min(q.g.dep)-min(p.g.dep))||n(p)-n(q))>0?q:p);
   if(!quick||when.mode==='arrive')return top;
@@ -586,11 +603,23 @@ function topPick(){
   return{...best,note:gain?`Leaving ${minutes(min(best.g.dep)-min(top.g.dep))} earlier would arrive only ${minutes(gain)} sooner`:''};
 }
 /* With a walk first, this is the latest time to set off, so it says "within" or "by" */
-function leaving(t,walk){const w=Math.round((t-now())/MIN),d=dayName(t);return w<-1?'On the way':w<=0?'Leave now':w<60?`Leave ${walk?'within':'in'} ${minutes(w)}`:`Leave ${walk&&d==='at '?'by ':d}${hm(t)}`}
+function leaving(t,walk){const w=Math.round((t-now())/MIN),d=dayName(t);if(outbound)return w<-1?'Already left':w<=0?'Departs now':w<60?`Departs in ${minutes(w)}`:`Departs ${d}${hm(t)}`;return w<-1?'On the way':w<=0?'Leave now':w<60?`Leave ${walk?'within':'in'} ${minutes(w)}`:`Leave ${walk&&d==='at '?'by ':d}${hm(t)}`}
 function topCard(){
   const b=topPick();if(!b)return'';
-  const p=price({list:[{j:b.j}]});
-  return`<article class="top"><div class="name"><h3>${esc(nameOf(b.ics))}</h3><span class="arr">${hm(b.j.arr)}</span></div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${miniLine(b.j)}</article>`;
+  const p=price({list:[{j:b.j}]}),o=outbound&&!data.partial&&topPick(b.ics);
+  return`<article class="top"><div class="name"><h3>${outbound?'From ':''}${esc(nameOf(b.ics))}</h3><span class="arr">${hm(b.j.arr)}</span></div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${miniLine(b.j)}${o?`<p class="sub next">Next best: ${esc(nameOf(o.ics))}, ${clock(firstRide(o.j))} to ${hm(o.j.arr)}</p>`:''}</article>`;
+}
+/* Going out: one row for each station, best first. Each opens to its own trains. */
+function outCard(){
+  const at=d=>{const g=groups[d.dest.ics];return g?.length?firstBest(g).list[0].j:null},sort=(x,y)=>when.mode==='arrive'?y.dep-x.dep||x.arr-y.arr:x.arr-y.arr||y.dep-x.dep;
+  const rows=data.map(d=>({d,j:at(d)})).sort((a,b)=>!a.j||!b.j?!a.j-!b.j:(a.j.bad-b.j.bad)||sort(a.j,b.j));
+  const gone=data.filter(d=>d.stale||(d.err&&!d.js));
+  return`<article><ul class="ends" aria-label="Your stations, quickest first">${rows.filter(r=>r.j||!(r.d.err||r.d.stale)).map(({d})=>{
+    const key=d.dest.ics,g=current(key),name=`<strong>${esc(d.dest.name)}</strong>`;
+    if(!g)return`<li class="pick none"><div class="go"><span class="name">${name}</span><span class="line">${d.here?'This is your destination':d.wait?'Finding trains':'No train route found right now'}</span></div></li>`;
+    const j=g.list[0].j,f=firstRide(j),on=!!open[key],h=how(j.legs.slice(j.legs.indexOf(f)));
+    const line=ride(f)?`${clock(f)}${pill(f)}${platform(f)}<span class="to">${esc(heading(f))}</span>`:`<span>Walk ${minutes(Math.round((j.arr-j.dep)/MIN))}</span>`;
+    return`<li class="pick${on?' on':''}"><button class="go" data-open="${key}" aria-expanded="${on}"><span class="name">${name}<span class="arr${j.bad?' bad':''}">${hm(j.arr)}</span></span><span class="line">${line}</span>${ride(f)?seat(f)+trouble(f):''}${h?`<span class="then">${esc(h)}</span>`:''}</button>${on?`<div class="more">${chips(key,groups[key],g)}</div>`+timeline(j.legs.map((l,i)=>({...l,i})),key):''}</li>`}).join('')}</ul>${gone.length?`<p class="sub late">${esc(words(gone.map(d=>d.dest.name)))} did not update.</p>`:''}</article>`;
 }
 function homeCard(){
   const ds=data.slice(0,N),g=current(HOMEKEY),gone=ds.filter(d=>d.err||d.stale),here=ds.find(d=>d.here);
@@ -607,10 +636,11 @@ function ecrCard(){
   return`<article><button class="fold" data-open="${key}" aria-expanded="${on}"><span><strong class="num">${ride(firstRide(j))?`${called(firstRide(j))} from ${esc(firstRide(j).from)}`:'Walk'}</strong><span class="sub">${late(firstRide(j))>0?`<span class="late">Now ${hm(firstRide(j).dep)}</span> · `:''}${customs[key]?.g?'<b>Your choice</b> · ':''}${r.length>1?'Change at '+esc(words(r.slice(1).map(l=>l.from))):r.length?esc(lineLabel(r[0]))+', direct':''}</span></span><span class="arr${j.bad?' bad':''}">${hm(j.arr)}</span></button>${on?chips(key,groups[key],g)+timeline(j.legs.map((l,i)=>({...l,i})),key):''}</article>`;
 }
 function render(){
-  const empty='<article class="wait">Set a starting point to see trains.</article>', wait='<article class="wait">Finding trains</article>';
+  const empty=`<article class="wait">Set a ${outbound?'destination':'starting point'} to see trains.</article>`, wait='<article class="wait">Finding trains</article>';
   if(!data){$('best').innerHTML=$('home').innerHTML=$('ecr').innerHTML=origin?wait:empty;$('keynote').hidden=true;$('zonenote').textContent='';$('trainnote').textContent='';$('trainnote').className='';return}
-  groups={[HOMEKEY]:group(data.slice(0,N),(data[N].js||[]),data.next||[]),[ECR[0].ics]:group(data.slice(N))};
-  $('best').innerHTML=topCard()||`<article><p class="sub">${data.partial?'Finding trains':data.slice(0,N).some(d=>d.err)?'Could not load these routes.':'No train route found right now.'}</p></article>`;$('besth').textContent=when.mode==='arrive'?'Latest you can leave':'Quickest';tabs[0].textContent=when.mode==='arrive'?'Latest':'Quickest';$('home').innerHTML=homeCard();$('ecr').innerHTML=ecrCard();
+  if(outbound){const js=data.flatMap(d=>d.js||[]);groups=Object.fromEntries(data.map(d=>[d.dest.ics,group([d],[],js.filter(j=>!d.js?.includes(j)&&(!avoid||j.zone<=Math.min(1,...(d.js||[]).map(x=>x.zone)))).map(j=>({j,ics:d.dest.ics})))]))}
+  else groups={[HOMEKEY]:group(data.slice(0,N),(data[N].js||[]),data.next||[]),[ECR[0].ics]:group(data.slice(N))};
+  $('best').innerHTML=topCard()||`<article><p class="sub">${data.partial?'Finding trains':data.slice(0,N).some(d=>d.err)?'Could not load these routes.':'No train route found right now.'}</p></article>`;$('besth').textContent=when.mode==='arrive'?'Latest you can leave':'Quickest';tabs[0].textContent=when.mode==='arrive'?'Latest':'Quickest';$('home').innerHTML=outbound?outCard():homeCard();$('ecr').innerHTML=outbound?'':ecrCard();
   const none=trains&&!data.partial&&data.slice(0,N).some(d=>d.js?.length)&&!data.slice(0,N).some(d=>d.js?.some(noTube));
   $('trainnote').textContent=none?'No train station within 20 mins’ walk, so all routes are shown':'';$('trainnote').className=none?'late':'';
   $('zonenote').textContent=fareNote();$('zonenote').className=avoid&&data.flatMap(d=>d.js||[]).some(j=>j.zone)?'late':'';
@@ -620,7 +650,7 @@ document.querySelector('main').addEventListener('click',e=>{
   const o=e.target.closest('[data-key]'),s=e.target.closest('.swap'),f=e.target.closest('[data-open]');let sel;
   if(s)return openSheet(s.dataset.who,+s.dataset.i);
   if(f){open[f.dataset.open]=!open[f.dataset.open];sel=`[data-open="${f.dataset.open}"]`}
-  else if(o){const k=o.dataset.key;if(customs[k]){delete customs[k];saveCustoms()}picks[k]=o.dataset.id||undefined;sel='#'+(k===HOMEKEY?'home':'ecr')+' .opts [aria-pressed=true]';for(const x in open)if(x.startsWith(HOMEKEY)&&k===HOMEKEY)open[x]=false}
+  else if(o){const k=o.dataset.key;if(customs[k]){delete customs[k];saveCustoms()}picks[k]=o.dataset.id||undefined;sel='#'+(outbound||k===HOMEKEY?'home':'ecr')+' .opts [aria-pressed=true]';for(const x in open)if(x.startsWith(HOMEKEY)&&k===HOMEKEY)open[x]=false}
   else return;
   render();document.querySelector(sel)?.focus({preventScroll:true});
 });
@@ -628,31 +658,44 @@ document.querySelector('main').addEventListener('click',e=>{
 /* ---------- Fares ---------- */
 let fare=null;
 const HOLIDAYS=['2026-12-25','2026-12-28','2027-01-01','2027-03-26','2027-03-29','2027-05-03','2027-05-31','2027-08-30','2027-12-27','2027-12-28'];
-const peak=t=>{const d=new Date(t);if(HOLIDAYS.includes(d.toISOString().slice(0,10)))return false;const w=d.getUTCDay(),m=d.getUTCHours()*60+d.getUTCMinutes();return w>0&&w<6&&((m>=390&&m<570)||(m>=960&&m<1140))};
+/* into: TfL charges off-peak in the evening for a trip from outside Zone 1 to a station in it */
+const peak=(t,into)=>{const d=new Date(t);if(HOLIDAYS.includes(d.toISOString().slice(0,10)))return false;const w=d.getUTCDay(),m=d.getUTCHours()*60+d.getUTCMinutes();return w>0&&w<6&&((m>=390&&m<570)||(!into&&m>=960&&m<1140))};
+/* Going out, the fare depends on the last station. All four home stations are in Zone 6 and cost the same. */
+const fares={},lastRide=j=>j.legs.findLast(ride);
+const fareOf=j=>outbound?fares[lastRide(j)?.toId]:fare;
+const peakOf=j=>peak(firstRide(j).dep,outbound&&ZONE1.has(lastRide(j)?.toId))?'peak':'off';
 async function loadFare(){
+  if(outbound){
+    const ids=new Set((data||[]).flatMap(d=>d.js||[]).map(lastRide).filter(l=>l&&!isBus(l)&&/^9[14]0G/.test(l.toId)&&!(l.toId in fares)).map(l=>l.toId));
+    await Promise.all([...ids].map(async id=>{fares[id]=await fareTo('910GUWRLNGH',id,id).catch(()=>null)}));
+    return;
+  }
   const j=data?.slice(0,N).flatMap(d=>d.js||[])[0],from=j&&firstRide(j).fromId;
   if(!from){fare=null;return}if(fare?.from===from)return;
-  try{
-    const r=await getJSON(`${TFL}/Stoppoint/${from}/FareTo/910GUWRLNGH`);
-    const cost=x=>{const o={};for(const t of x.ticketsAvailable||[])if(/pay as you go/i.test(t.ticketType?.type))o[/off/i.test(t.ticketTime?.type)?'off':'peak']=+t.cost;return o.off&&o.peak?o:null};
-    const rows=r.flatMap(s=>s.rows.map(x=>({text:x.routeDescription||'',c:cost(x),main:/^Single/.test(s.header)}))).filter(x=>x.c);
-    const main=rows.find(x=>x.main)?.c,away=rows.filter(x=>/^Avoiding Zone 1/i.test(x.text)).sort((a,b)=>a.c.off-b.c.off)[0]?.c,through=rows.filter(x=>!x.main&&/Zone 1/i.test(x.text)&&!/^Avoiding/i.test(x.text)).sort((a,b)=>b.c.off-a.c.off)[0]?.c;
-    fare={from,start1:ZONE1.has(from),cheap:away||(through&&!ZONE1.has(from)?main:null),dear:away?main:null,max:through};
-  }catch{fare=null}
+  try{fare=await fareTo(from,'910GUWRLNGH',from)}catch{fare=null}
+}
+/* end is the London end of the trip */
+async function fareTo(from,to,end){
+  const r=await getJSON(`${TFL}/Stoppoint/${from}/FareTo/${to}`);
+  const cost=x=>{const o={};for(const t of x.ticketsAvailable||[])if(/pay as you go/i.test(t.ticketType?.type))o[/off/i.test(t.ticketTime?.type)?'off':'peak']=+t.cost;return o.off&&o.peak?o:null};
+  const rows=r.flatMap(s=>s.rows.map(x=>({text:x.routeDescription||'',c:cost(x),main:/^Single/.test(s.header)}))).filter(x=>x.c);
+  const main=rows.find(x=>x.main)?.c,away=rows.filter(x=>/^Avoiding Zone 1/i.test(x.text)).sort((a,b)=>a.c.off-b.c.off)[0]?.c,through=rows.filter(x=>!x.main&&/Zone 1/i.test(x.text)&&!/^Avoiding/i.test(x.text)).sort((a,b)=>b.c.off-a.c.off)[0]?.c;
+  return{from,start1:ZONE1.has(end),cheap:away||(through&&!ZONE1.has(end)?main:null),dear:away?main:null,max:through};
 }
 let railcard=!!store.get('railcard');
 /* 26-30 Railcard on Oyster: a third off off-peak fares, nothing off peak. TfL does not publish the rounded figure, so show the nearest 5p. */
 const cost=(c,k)=>railcard&&k==='off'?Math.round(c.off*2/3*20)/20:c[k];
 const pounds=n=>'£'+n.toFixed(2);
 function price(g){
-  if(!fare)return'';const j=g.list[0].j,c=j.zone?fare.dear:fare.cheap;
-  return c?pounds(cost(c,peak(firstRide(j).dep)?'peak':'off')):'';
+  const j=g.list[0].j,fare=fareOf(j);if(!fare)return'';const c=j.zone?fare.dear:fare.cheap;
+  return c?pounds(cost(c,peakOf(j))):'';
 }
 function fareNote(){
   const js=data.flatMap(d=>d.js||[]);if(!js.length)return'';
-  if(fare?.start1||(!fare&&js.every(j=>ZONE1.has(firstRide(j).fromId))))return avoid?'Starting in Zone 1, so it cannot be avoided':'';
+  const g=outbound?topPick()?.g:current(HOMEKEY),fare=g&&fareOf(g.list[0].j);
+  if(fare?.start1||(!fare&&js.every(j=>ZONE1.has(outbound?lastRide(j)?.toId:firstRide(j).fromId))))return avoid?outbound?'Going to Zone 1, so it cannot be avoided':'Starting in Zone 1, so it cannot be avoided':'';
   if(avoid&&js.every(j=>j.zone))return'No route avoiding Zone 1 found';
-  const g=current(HOMEKEY),k=g&&peak(firstRide(g.list[0].j).dep)?'peak':'off',d=fare?.dear||fare?.max;
+  const k=g?peakOf(g.list[0].j):'off',d=fare?.dear||fare?.max;
   return fare?.cheap&&d?`${avoid?'':'Avoiding Zone 1: '}${pounds(cost(fare.cheap,k))} instead of ${fare.dear?'':'up to '}${pounds(cost(d,k))}, ${k==='peak'?'peak'+(railcard?' (no Railcard discount)':''):'off-peak'+(railcard?' with Railcard':'')}`:'';
 }
 
@@ -667,12 +710,12 @@ function join(before,onward){
 }
 /* who: the shared part of the first section, one of its destinations, or East Croydon */
 function openSheet(who,i){
-  const box=who===ECR[0].ics?who:HOMEKEY,g=current(box);if(!g)return;
+  const box=outbound||who===ECR[0].ics?who:HOMEKEY,g=current(box);if(!g)return;
   const x=who===HOMEKEY?g.list[0]:g.list.find(e=>e.ics===who),j=x.j,l=j.legs[i],prev=j.legs[i-1],rode=j.legs.slice(0,i).some(ride);
   const walk=rode?0:j.legs.slice(0,i).reduce((n,y)=>n+y.arr-y.dep,0),ready=rode?Math.max(prev.arr,now()):(when.mode==='arrive'?Math.max(now(),g.dep-60*MIN):start0())+walk;
   sheet={box,i,dests:who===HOMEKEY?g.list.map(e=>e.ics):[who],before:j.plan.slice(0,i),leg:l,was:train(l),rode,ready,at:ready,opts:new Map(),busy:false};
   $('swh').textContent='From '+l.from;
-  $('sws').textContent=(rode?`You arrive at ${hm(prev.arr)}`:walk?`${minutes(Math.round(walk/MIN))} walk away`:`Trains from ${hm(ready)}`)+(who===HOMEKEY?'':', going to '+nameOf(who));
+  $('sws').textContent=(rode?`You arrive at ${hm(prev.arr)}`:walk?`${minutes(Math.round(walk/MIN))} walk away`:`Trains from ${hm(ready)}`)+(who===HOMEKEY?'':', going to '+(outbound?origin.name:nameOf(who)));
   drawSheet();$('swap').showModal();more();
 }
 /* Every direct train on this stretch, whoever runs it. The live board is complete; TfL's planner is the fallback. */
@@ -694,11 +737,10 @@ const plain=({part,live,platform,next,cancelled,missed,unknownDelay,reason,etd,i
 async function more(){
   const s=sheet;if(!s||s.busy)return;s.busy=true;s.fail=false;drawSheet();
   const l=s.leg,from=Math.ceil(s.at/MIN)*MIN;
-  const plan=(ics,o)=>{const d={ics};return avoid?around(d,o):journeys(d,o)};
   try{
     const trains=(await direct(l,from)).filter(t=>t.etd>=from-MIN/2).sort((a,b)=>a.sdep-b.sdep),end=trains.at(-1)?.sdep;
     await Promise.all(s.dests.map(async ics=>{
-      const last=l.toIcs===ics,pool=[];let asked=0;
+      const last=(outbound?origin.ics&&l.toIcs===origin.ics:l.toIcs===ics),pool=[];let asked=0;
       const legs=(await plan(ics,{from:l.fromIcs,lat:l.lat,lon:l.lon,at:from})).map(w=>w.legs).filter(x=>!end||x[0].dep<=end);  // later ones wait for the next page, so the list has no gaps
       for(const t of trains){
         if(last){legs.push([plain(t)]);continue}
@@ -712,7 +754,7 @@ async function more(){
         const k=train(x),o=s.opts.get(k)||{x,by:{}};s.opts.set(k,o);if(better(j,o.by[ics]))o.by[ics]=j;
       }
     }));
-    for(const o of s.opts.values()){const js=Object.values(o.by);for(const{j,ics}of data?.next||[])if(s.dests.includes(ics))for(const p of js)for(const t of via2(p,j,0,s.i))if(fits(t,s.i)&&better(t,o.by[ics]))o.by[ics]=t}
+    for(const o of s.opts.values()){const js=Object.values(o.by);for(const{j,ics}of outbound?data.flatMap(d=>(d.js||[]).map(j=>({j,ics:s.box}))):data?.next||[])if(s.dests.includes(ics))for(const p of js)for(const t of via2(p,j,0,s.i))if(fits(t,s.i)&&better(t,o.by[ics]))o.by[ics]=t}
     s.at=Math.max(from+14*MIN,...trains.map(t=>t.sdep))+MIN;
   }catch{s.fail=true}
   s.busy=false;if(sheet===s)drawSheet();
@@ -740,7 +782,23 @@ $('swap').addEventListener('click',e=>{if(e.target===$('swap'))$('swap').close()
 const inLondon=(a,o)=>a>51.24&&a<51.72&&o>-.56&&o<.36;
 const position=age=>new Promise((y,n)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(y,n,{enableHighAccuracy:true,timeout:12000,maximumAge:age}):n({code:0}));
 const gpsOrigin=p=>{const{latitude:a,longitude:o}=p.coords;return inLondon(a,o)?{gps:true,name:'Current location',lat:a,lon:o}:null};
-function setOrigin(o){origin=o;store.set('origin',o.gps?{gps:true,name:o.name,lat:o.lat,lon:o.lon}:o);data=null;picks={};fare=null;for(const k in customs)delete customs[k];saveCustoms();showOrigin();closeList();say('');render();refresh()}
+function setOrigin(o){origin=o;store.set(outbound?'dest':'origin',o.gps?{gps:true,name:o.name,lat:o.lat,lon:o.lon}:o);data=null;picks={};fare=null;for(const k in customs)delete customs[k];saveCustoms();showOrigin();closeList();say('');render();refresh()}
+/* Each direction remembers its own place. The first time, carry the other one over. */
+function setOut(v){
+  const was=origin;outbound=v;store.set('out',outbound||null);origin=store.get(outbound?'dest':'origin');
+  if(!origin&&was&&!was.gps){origin=was;store.set(outbound?'dest':'origin',was)}
+  run++;loading=false;updated=0;document.body.classList.remove('busy');
+  data=null;picks={};fare=null;for(const k in customs)delete customs[k];saveCustoms();
+  closeList();say('');recall();showOut();showOrigin();render();stamp();refresh();
+}
+function showOut(){
+  document.body.classList.toggle('out',outbound);
+  $('way').firstElementChild.textContent=outbound?'To':'From';$('way').setAttribute('aria-label',outbound?'Going from your stations. Switch to going home':'Going home. Switch to going from your stations');
+  $('q').setAttribute('aria-label',outbound?'Going to':'Starting from');$('locate').hidden=outbound;
+  panels[2].hidden=tabs[2].hidden=outbound;$('tabs').style.setProperty('--n',cards());
+  if(page>=cards())pager.scrollLeft=0;slide();
+}
+$('way').onclick=()=>setOut(!outbound);
 function showOrigin(){$('q').value=origin?.name||'';$('locate').classList.toggle('on',!!origin?.gps)}
 $('locate').onclick=async()=>{
   if(!isSecureContext){say('iPhone only shares location with sites opened over https. Type a starting point instead.');return}
@@ -821,4 +879,4 @@ $('trains').onchange=e=>{trains=e.target.checked;store.set('trains',trains||null
 $('avoid').checked=avoid;
 $('avoid').onchange=e=>{avoid=e.target.checked;store.set('avoid',avoid||null);data=null;picks={};render();refresh()};
 
-theme(document.documentElement.dataset.theme);recall();showOrigin();showWhen();render();stamp();refresh();
+theme(document.documentElement.dataset.theme);recall();showOut();showOrigin();showWhen();render();stamp();refresh();
