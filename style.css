@@ -246,3 +246,6 @@ header{--pad:max(16px,env(safe-area-inset-left),env(safe-area-inset-right));marg
 /* Green on the way home, blue on the way out. Live, late and cancelled keep their own colours in both. */
 [data-way=out]{--bg:#f1f4f9;--ink:#131b28;--dim:#586274;--fill:#e1e7f1;--off:#c0c8d6;--sign:#131b28;--accent:#1c52a3;--lens:#131b2817;--under:#131b2814;--drop:#131b282e}
 [data-way=out][data-theme=dark]{--bg:#0b1018;--card:#161d29;--ink:#eef2f8;--dim:#9ba6b8;--fill:#242d3c;--off:#454f60;--sign:#f2d13c;--accent:#8ab6ff;--glass:#242d3c94;--lens:#ffffff1f;--under:#ffffff14;--drop:#0009}
+/* Each choice is as wide as its label needs, so 'Leave in 15 mins' stays on one line */
+#modes button{flex:1 1 auto;padding:0 8px;white-space:nowrap}
+@media(max-width:340px){#modes button{padding:0 3px}}
