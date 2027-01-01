@@ -801,7 +801,7 @@ function setOut(v){
   closeList();say('');recall();showOut();showOrigin();showWhen();render();stamp();refresh();
 }
 function showOut(){
-  document.body.classList.toggle('out',outbound);
+  document.body.classList.toggle('out',outbound);document.documentElement.dataset.way=outbound?'out':'home';tint();
   $('way').firstElementChild.textContent=outbound?'To':'From';$('way').setAttribute('aria-label',outbound?'Going from your stations. Switch to going home':'Going home. Switch to going from your stations');
   $('q').setAttribute('aria-label',outbound?'Going to':'Starting from');$('locate').hidden=outbound;
   panels[2].hidden=tabs[2].hidden=outbound;$('tabs').style.setProperty('--n',cards());
@@ -868,7 +868,9 @@ $('whenx').onclick=()=>$('whendlg').close();
 $('railcard').checked=railcard;
 $('railcard').onchange=e=>{railcard=e.target.checked;store.set('railcard',railcard||null);render()};
 const SUN='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.5m0 15V21M3 12h1.5m15 0H21M5.6 5.6l1.1 1.1m10.6 10.6 1.1 1.1m0-12.8-1.1 1.1M6.7 17.3l-1.1 1.1"/></svg>', MOON='<svg viewBox="0 0 24 24"><path d="M20 14.2A8.3 8.3 0 0 1 9.8 4 8.3 8.3 0 1 0 20 14.2z"/></svg>';
-function theme(t){document.documentElement.dataset.theme=t;$('theme').innerHTML=t==='dark'?SUN:MOON;$('theme').setAttribute('aria-label',`Switch to ${t==='dark'?'light':'dark'} mode`);document.querySelector('meta[name=theme-color]').content=t==='dark'?'#0c1210':'#f3f5f4'}
+function theme(t){document.documentElement.dataset.theme=t;$('theme').innerHTML=t==='dark'?SUN:MOON;$('theme').setAttribute('aria-label',`Switch to ${t==='dark'?'light':'dark'} mode`);tint()}
+/* The browser's own bars take the page colour, which differs by direction */
+function tint(){document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()}
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('theme',t)}catch{}theme(t)};
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',e=>{let s;try{s=localStorage.getItem('theme')}catch{}if(!s)theme(e.matches?'dark':'light')});
 const openKey=()=>{$('key').value=key;$('keymsg').textContent='';$('dlg').showModal()};
