@@ -272,7 +272,32 @@ async function load(dest,part){
   let early=[];
   const some=part&&(async js=>{early=tidy([...early,...await Promise.all(js.map(j=>enrich({legs:j.legs.map(l=>({...l}))})))]);part({dest,js:early,wait:true})});
   const js=await plan(dest.ics,{...timing(),...(outbound?{from:dest.ics}:{}),part:some});
-  return{dest,js:tidy(await Promise.all(js.map(enrich)))};
+  const got=await Promise.all(js.map(enrich));
+  return{dest,js:tidy(got),lost:await lost(got).catch(()=>[])};
+}
+/* Cancelled trains, with the times the trip would have had. Some come from TfL's own routes. National Rail's board adds
+   any other cancelled train on the same first stretch, joined to the same onward trains. */
+async function lost(js){
+  const out=[],add=(l,legs)=>{if(fits({legs}))out.push({k:train(l),l:{...plain(l),dep:l.sdep},dep:legs[0].dep,arr:legs.at(-1).arr,zone:worst(legs),tube:!noTube({legs})})};
+  for(const j of js){const i=j.legs.findIndex(l=>l.cancelled);if(i>=0)add(j.plan[i],j.plan)}
+  if(key&&!keyBad&&start0()-now()<115*MIN){
+    const off=Math.max(0,Math.floor((start0()-now())/(30*MIN))*30),seen=new Set();
+    await Promise.all(js.map(async j=>{
+      const i=j.plan.findIndex(ride),l=j.plan[i];if(l?.mode!=='national-rail')return;
+      const a=CRS[l.fromId.slice(4)],b=CRS[l.toId.slice(4)],k=a+b;if(!a||!b||seen.has(k))return;seen.add(k);
+      const r=await once(`rdm:${k}${off}`,()=>rdm(`GetDepBoardWithDetails/${a}?numRows=10&filterCrs=${b}&filterType=to&timeOffset=${off}&timeWindow=35`));
+      for(const s of r?.trainServices||[]){
+        const cp=(s.subsequentCallingPoints||[]).flatMap(g=>g.callingPoint||[]).find(c=>c.crs===b),sdep=near(s.std,now()),arr=near(cp?.st,sdep);
+        if(!sdep||!arr||!(s.isCancelled||/cancel/i.test(s.etd)||/cancel/i.test(cp.et)))continue;
+        const x={...plain(l),sdep,dep:sdep,arr,line:s.operator.toLowerCase().replace(/ /g,'-'),lineName:s.operator,toward:words((s.destination||[]).map(d=>clean(d.locationName)).filter(Boolean))||l.toward};
+        const first=join(j.plan.slice(0,i),[x]),rest=j.plan.slice(i+1),ends=[];
+        if(!rest.some(ride)){let t=arr;ends.push([...first,...rest.map(w=>{const d=w.arr-w.dep;w={...w,dep:t,arr:t+d};t+=d;return w})])}
+        else for(const o of js)ends.push(...via2(made(first,first),o,0).map(v=>v.legs));
+        const best=ends.filter(e=>fits({legs:e})).sort((p,q)=>p.at(-1).arr-q.at(-1).arr)[0];if(best)add(x,best);
+      }
+    }));
+  }
+  return out;
 }
 
 /* ---------- Refresh ---------- */
@@ -570,7 +595,7 @@ function rival(e,g){
 function endCard(e,g,from){
   const id=HOMEKEY+e.ics,r=e.rest.filter(ride),f=r[0],on=!!open[id],h=how(e.rest),w=e.rest.at(-1),ch=from&&f&&e.rest[0]===f&&ride(from)&&!f.stay?changing(from,f):null;
   const line=!e.rest.length?'<span>Get off here</span>':!f?`<span>Walk ${minutes(Math.round((w.arr-e.rest[0].dep)/MIN))}</span>`:f.stay?`<span class="pill same">Stay on the train</span>`:`${clock(f)}${pill(f)}${platform(f)}<span class="to">${esc(heading(f))}</span>`;
-  return`<li class="pick${on?' on':''}"><button class="go" data-open="${id}" aria-expanded="${on}"><span class="name"><strong>${esc(nameOf(e.ics))}</strong><span class="arr${e.j.bad?' bad':''}">${hm(e.j.arr)}</span></span><span class="line">${line}</span>${f?seat(f)+trouble(f):''}${ch?.tight?`<span class="late">${minutes(ch.gap)} to change${ch.gap<ch.need?`, TfL allows ${ch.need}`:''}</span>`:''}${h?`<span class="then">${esc(h)}</span>`:''}</button>${rival(e,g)}${on&&e.rest.length?timeline(e.rest,e.ics):''}</li>`;
+  return`<li class="pick${on?' on':''}"><button class="go" data-open="${id}" aria-expanded="${on}"><span class="name"><strong>${esc(nameOf(e.ics))}</strong><span class="arr${e.j.bad?' bad':''}">${hm(e.j.arr)}</span></span><span class="line">${line}</span>${f?seat(f)+trouble(f):''}${ch?.tight?`<span class="late">${minutes(ch.gap)} to change${ch.gap<ch.need?`, TfL allows ${ch.need}`:''}</span>`:''}${h?`<span class="then">${esc(h)}</span>`:''}${cancelled(e.lost)}</button>${rival(e,g)}${on&&e.rest.length?timeline(e.rest,e.ics):''}</li>`;
 }
 /* When no single first train is best for every station, say which is best for each */
 function verdict(gs){
@@ -606,6 +631,19 @@ function topPick(ok=()=>true){
   const gain=min(best.j.arr)-min(top.j.arr);
   return{...best,note:gain?`Leaving ${minutes(min(best.g.dep)-min(top.g.dep))} earlier would arrive only ${minutes(gain)} sooner`:''};
 }
+/* The cancelled train that would have beaten what is on offer, if any: sooner there, or leaving later when arriving by a time */
+function beaten(ds,best){
+  const m=t=>Math.floor(t/MIN),late=when.mode==='arrive',running=new Set(data.flatMap(d=>d.js||[]).flatMap(j=>j.legs.filter(l=>ride(l)&&!l.cancelled).map(train)));
+  if(data.partial)return null;
+  return ds.flatMap(d=>(d.lost||[]).map(x=>({...x,ics:d.dest.ics}))).filter(x=>x.dep>=start0()-1.5*MIN&&!running.has(x.k)&&(!trains||!x.tube)&&(!avoid||x.zone<=(best?.zone??1))&&(!late||x.arr<=when.t+MIN/2)&&(!best||(late?m(x.dep)>m(best.dep):m(x.arr)<m(best.arr))))
+    .sort((x,y)=>(late?m(y.dep)-m(x.dep):m(x.arr)-m(y.arr)||m(y.dep)-m(x.dep))||tie(x.ics,y.ics))[0]||null;
+}
+/* The best on offer for one station, whichever first train is being looked at */
+function bestOf(ics){
+  const js=(groups[outbound?ics:HOMEKEY]||[]).map(g=>g.by[ics]).filter(j=>j&&!j.bad);
+  return js.length?js.reduce((p,q)=>(when.mode==='arrive'?q.dep>p.dep:q.arr<p.arr)?q:p):null;
+}
+const cancelled=(x,at)=>x?`<span class="lost"><b>Cancelled</b> ${hm(x.l.sdep)} ${esc(lineLabel(x.l))}${x.l.fromIcs===(at||origin.ics)?'':' from '+esc(x.l.from)} ${esc(heading(x.l))}</span>`:'';
 /* With a walk first, this is the latest time to set off, so it says "within" or "by" */
 function leaving(t,walk){const w=Math.round((t-now())/MIN),d=dayName(t);if(outbound)return w<-1?'Already left':w<=0?'Departs now':w<60?`Departs in ${minutes(w)}`:`Departs ${d}${hm(t)}`;return w<-1?'On the way':w<=0?'Leave now':w<60?`Leave ${walk?'within':'in'} ${minutes(w)}`:`Leave ${walk&&d==='at '?'by ':d}${hm(t)}`}
 /* Going out, when to be at the station matters as much as when you arrive, so both are shown alike */
@@ -613,7 +651,7 @@ const span=j=>`<span class="arr span${j.bad?' bad':''}">${ride(j.legs[0])?clock(
 function topCard(){
   const b=topPick();if(!b)return'';
   const p=price({list:[{j:b.j}]}),o=outbound&&!data.partial&&topPick(x=>Math.floor(x.j.dep/MIN)>Math.floor(b.j.dep/MIN));  // what to catch if you miss it, so it must leave later
-  return`<article class="top"><div class="name"><h3>${outbound?'From ':''}${esc(nameOf(b.ics))}</h3>${outbound?span(b.j):`<span class="arr">${hm(b.j.arr)}</span>`}</div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${miniLine(b.j)}${o?`<p class="sub next">Next best: ${esc(nameOf(o.ics))}, ${clock(firstRide(o.j))} to ${hm(o.j.arr)}</p>`:''}</article>`;
+  return`<article class="top"><div class="name"><h3>${outbound?'From ':''}${esc(nameOf(b.ics))}</h3>${outbound?span(b.j):`<span class="arr">${hm(b.j.arr)}</span>`}</div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${cancelled(beaten(data.slice(0,N),b.j))}${miniLine(b.j)}${o?`<p class="sub next">Next best: ${esc(nameOf(o.ics))}, ${clock(firstRide(o.j))} to ${hm(o.j.arr)}</p>`:''}</article>`;
 }
 /* Only where to change. The times and trains are in the timeline when the card is opened. */
 function brief(j){
@@ -630,13 +668,16 @@ function outCard(){
     if(!g)return`<li class="pick none"><div class="go"><span class="name">${name}</span><span class="line">${d.here?'This is your destination':d.wait?'Finding trains':'No train route found right now'}</span></div></li>`;
     const j=g.list[0].j,f=firstRide(j),on=!!open[key],h=brief(j);
     const line=ride(f)?`${f===j.legs[0]?'':clock(f)}${pill(f)}${platform(f)}<span class="to">${esc(heading(f))}</span>`:`<span>Walk ${minutes(Math.round((j.arr-j.dep)/MIN))}</span>`;
-    return`<li class="pick${on?' on':''}"><button class="go" data-open="${key}" aria-expanded="${on}"><span class="name">${name}${span(j)}</span><span class="line">${line}</span>${ride(f)?seat(f)+trouble(f):''}${h?`<span class="then">${esc(h)}</span>`:''}</button>${on?`<div class="more">${chips(key,groups[key],g)}</div>`+timeline(j.legs.map((l,i)=>({...l,i})),key):''}</li>`}).join('')}</ul>${gone.length?`<p class="sub late gone">${esc(words(gone.map(d=>d.dest.name)))} did not update.</p>`:''}`;
+    return`<li class="pick${on?' on':''}"><button class="go" data-open="${key}" aria-expanded="${on}"><span class="name">${name}${span(j)}</span><span class="line">${line}</span>${ride(f)?seat(f)+trouble(f):''}${h?`<span class="then">${esc(h)}</span>`:''}${cancelled(beaten([d],bestOf(key)),key)}</button>${on?`<div class="more">${chips(key,groups[key],g)}</div>`+timeline(j.legs.map((l,i)=>({...l,i})),key):''}</li>`}).join('')}</ul>${gone.length?`<p class="sub late gone">${esc(words(gone.map(d=>d.dest.name)))} did not update.</p>`:''}`;
 }
 function homeCard(){
   const ds=data.slice(0,N),g=current(HOMEKEY),gone=ds.filter(d=>d.err||d.stale),here=ds.find(d=>d.here);
   if(!g)return`<article><p class="sub">${ds.some(d=>d.err)?'Could not load these routes.':'No train route found right now.'}</p></article>`;
   const{trunk,ends}=split(g),hub=trunk.length?trunk.at(-1).to:ends[0].rest[0]?.from,wait=ds.filter(d=>d.wait&&!d.js?.length&&!g.by[d.dest.ics]);
-  return`<article>${verdict(customs[HOMEKEY]?.g?null:groups[HOMEKEY])}${headline(g,customs[HOMEKEY]?.g)}${chips(HOMEKEY,groups[HOMEKEY],g)}${trunk.length?timeline(trunk,HOMEKEY):''}<h4>${ends.length>1?`From ${esc(hub||'here')}, choose one`:'Then'}</h4><ul class="ends" aria-label="Stations by arrival time">${ends.map(e=>endCard(e,g,trunk.at(-1))).join('')}</ul>${wait.length?`<p class="sub">Checking ${esc(words(wait.map(d=>d.dest.name)))}</p>`:''}${ds.filter(d=>!d.here&&!d.wait&&!g.by[d.dest.ics]).map(d=>{const o=groups[HOMEKEY].filter(x=>x.by[d.dest.ics]).sort((p,q)=>p.by[d.dest.ics].arr-q.by[d.dest.ics].arr)[0];return o?`<p class="sub">For ${esc(d.dest.name)}, take the ${called(firstRide(o.by[d.dest.ics]))} from ${esc(firstRide(o.by[d.dest.ics]).from)}, arriving ${hm(o.by[d.dest.ics].arr)}.</p>`:''}).join('')}${here?`<p class="sub">You are starting at ${esc(here.dest.name)}.</p>`:''}${gone.length?`<p class="sub late">${esc(words(gone.map(d=>d.dest.name)))} did not update.</p>`:''}</article>`;
+  // One cancelled train often affects several stations, so say that once at the top
+  const off=ds.map(d=>beaten([d],bestOf(d.dest.ics))).filter(Boolean),wide=new Map();for(const x of off)wide.set(x.k,[...(wide.get(x.k)||[]),x]);
+  const top=[...wide.values()].filter(v=>v.length>1).map(v=>v[0]);for(const e of ends)e.lost=off.find(x=>x.ics===e.ics&&wide.get(x.k).length===1);
+  return`<article>${verdict(customs[HOMEKEY]?.g?null:groups[HOMEKEY])}${headline(g,customs[HOMEKEY]?.g)}${top.map(x=>cancelled(x)).join('')}${chips(HOMEKEY,groups[HOMEKEY],g)}${trunk.length?timeline(trunk,HOMEKEY):''}<h4>${ends.length>1?`From ${esc(hub||'here')}, choose one`:'Then'}</h4><ul class="ends" aria-label="Stations by arrival time">${ends.map(e=>endCard(e,g,trunk.at(-1))).join('')}</ul>${wait.length?`<p class="sub">Checking ${esc(words(wait.map(d=>d.dest.name)))}</p>`:''}${ds.filter(d=>!d.here&&!d.wait&&!g.by[d.dest.ics]).map(d=>{const o=groups[HOMEKEY].filter(x=>x.by[d.dest.ics]).sort((p,q)=>p.by[d.dest.ics].arr-q.by[d.dest.ics].arr)[0];return o?`<p class="sub">For ${esc(d.dest.name)}, take the ${called(firstRide(o.by[d.dest.ics]))} from ${esc(firstRide(o.by[d.dest.ics]).from)}, arriving ${hm(o.by[d.dest.ics].arr)}.</p>`:''}).join('')}${here?`<p class="sub">You are starting at ${esc(here.dest.name)}.</p>`:''}${gone.length?`<p class="sub late">${esc(words(gone.map(d=>d.dest.name)))} did not update.</p>`:''}</article>`;
 }
 function ecrCard(){
   const d=data[N],key=d.dest.ics,g=current(key);

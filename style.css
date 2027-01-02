@@ -249,3 +249,6 @@ header{--pad:max(16px,env(safe-area-inset-left),env(safe-area-inset-right));marg
 /* Each choice is as wide as its label needs, so 'Leave in 15 mins' stays on one line */
 #modes button{flex:1 1 auto;padding:0 8px;white-space:nowrap}
 @media(max-width:340px){#modes button{padding:0 3px}}
+/* A better train that is cancelled */
+.lost{display:block;margin-top:6px;font-size:14px;line-height:19px;color:var(--dim)}
+.lost b{font-weight:650;color:var(--bad)}
