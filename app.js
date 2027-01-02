@@ -651,7 +651,7 @@ const span=j=>`<span class="arr span${j.bad?' bad':''}">${ride(j.legs[0])?clock(
 function topCard(){
   const b=topPick();if(!b)return'';
   const p=price({list:[{j:b.j}]}),o=outbound&&!data.partial&&topPick(x=>Math.floor(x.j.dep/MIN)>Math.floor(b.j.dep/MIN));  // what to catch if you miss it, so it must leave later
-  return`<article class="top"><div class="name"><h3>${outbound?'From ':''}${esc(nameOf(b.ics))}</h3>${outbound?span(b.j):`<span class="arr">${hm(b.j.arr)}</span>`}</div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${cancelled(beaten(data.slice(0,N),b.j))}${miniLine(b.j)}${o?`<p class="sub next">Next best: ${esc(nameOf(o.ics))}, ${clock(firstRide(o.j))} to ${hm(o.j.arr)}</p>`:''}</article>`;
+  return`<article class="top"><div class="name"><h3>${outbound?'From ':''}${esc(nameOf(b.ics))}</h3>${outbound?span(b.j):`<span class="arr">${hm(b.j.arr)}</span>`}</div><p class="sub">${[data.partial?'Still checking':'',`<b>${leaving(b.j.dep,!ride(b.j.legs[0]))}</b>`,p].filter(Boolean).join(' · ')}</p>${b.note?`<p class="sub">${b.note}</p>`:''}${miniLine(b.j)}${o?`<p class="sub next">Next best: ${esc(nameOf(o.ics))}, ${clock(firstRide(o.j))} to ${hm(o.j.arr)}</p>`:''}${cancelled(beaten(data.slice(0,N),b.j))}</article>`;
 }
 /* Only where to change. The times and trains are in the timeline when the card is opened. */
 function brief(j){
