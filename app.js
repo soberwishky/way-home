@@ -592,14 +592,16 @@ const chips=(key,gs,g)=>customs[key]?.g?`<div class="opts"><button data-key="${k
 const near5=(gs,g)=>{const at=gs.indexOf(g),n=gs.length,i=when.mode==='arrive'?Math.min(Math.max(0,n-5),Math.max(0,at)):Math.max(0,at-4);return gs.slice(i,i+5)};
 let groups={};
 function current(key){return customs[key]?.g||groups[key]?.find(g=>g.k===picks[key])||(groups[key]?.length?(quick&&key===HOMEKEY&&when.mode!=='arrive'&&(topPick(x=>x.ics!==PURLEY)||topPick())?.g)||firstBest(groups[key]):null)}
+/* Leaving home, when trains from different stations leave and arrive at the same minute, prefer the stations in this order */
+const PREFER=['1001538','1001072',WHYTELEAFE,PURLEY],tie=(a,b)=>outbound?PREFER.indexOf(a)-PREFER.indexOf(b):0;
 /* The one quickest way: soonest arrival, or the latest departure when arriving by a time. ok narrows the choice. */
 function topPick(ok=()=>true){
   const all=(outbound?HOME.map(h=>h.ics):[HOMEKEY]).flatMap(k=>groups[k]||[]).flatMap(g=>g.list.filter(x=>!x.j.bad&&ok(x)).map(x=>({g,...x}))),min=t=>Math.floor(t/MIN),n=x=>x.j.legs.filter(ride).length;
   if(!all.length)return null;
-  const top=all.reduce((p,q)=>((when.mode==='arrive'?min(q.g.dep)-min(p.g.dep)||min(p.j.arr)-min(q.j.arr):min(p.j.arr)-min(q.j.arr)||min(q.g.dep)-min(p.g.dep))||n(p)-n(q))>0?q:p);
+  const top=all.reduce((p,q)=>((when.mode==='arrive'?min(q.g.dep)-min(p.g.dep)||min(p.j.arr)-min(q.j.arr):min(p.j.arr)-min(q.j.arr)||min(q.g.dep)-min(p.g.dep))||tie(p.ics,q.ics)||n(p)-n(q))>0?q:p);
   if(!quick||when.mode==='arrive')return top;
   // Tight changes: do not set off earlier just to arrive up to 3 min sooner. Take the latest start that arrives about as soon.
-  const best=all.filter(x=>{const l=min(x.j.arr)-min(top.j.arr);return l<=3&&min(x.g.dep)-min(top.g.dep)>l}).reduce((p,q)=>(!p||min(q.g.dep)-min(p.g.dep)||min(p.j.arr)-min(q.j.arr)||n(p)-n(q))>0?q:p,null);
+  const best=all.filter(x=>{const l=min(x.j.arr)-min(top.j.arr);return l<=3&&min(x.g.dep)-min(top.g.dep)>l}).reduce((p,q)=>(!p||min(q.g.dep)-min(p.g.dep)||min(p.j.arr)-min(q.j.arr)||tie(p.ics,q.ics)||n(p)-n(q))>0?q:p,null);
   if(!best)return top;
   const gain=min(best.j.arr)-min(top.j.arr);
   return{...best,note:gain?`Leaving ${minutes(min(best.g.dep)-min(top.g.dep))} earlier would arrive only ${minutes(gain)} sooner`:''};
@@ -620,8 +622,8 @@ function brief(j){
 }
 /* Going out: one row for each station, best first. Each opens to its own trains. */
 function outCard(){
-  const at=d=>{const g=groups[d.dest.ics];return g?.length?firstBest(g).list[0].j:null},sort=(x,y)=>when.mode==='arrive'?y.dep-x.dep||x.arr-y.arr:x.arr-y.arr||y.dep-x.dep;
-  const rows=data.map(d=>({d,j:at(d)})).sort((a,b)=>!a.j||!b.j?!a.j-!b.j:(a.j.bad-b.j.bad)||sort(a.j,b.j));
+  const at=d=>{const g=groups[d.dest.ics];return g?.length?firstBest(g).list[0].j:null},m=t=>Math.floor(t/MIN),sort=(x,y)=>when.mode==='arrive'?m(y.dep)-m(x.dep)||m(x.arr)-m(y.arr):m(x.arr)-m(y.arr)||m(y.dep)-m(x.dep);
+  const rows=data.map(d=>({d,j:at(d)})).sort((a,b)=>!a.j||!b.j?!a.j-!b.j:(a.j.bad-b.j.bad)||sort(a.j,b.j)||tie(a.d.dest.ics,b.d.dest.ics));
   const gone=data.filter(d=>d.stale||(d.err&&!d.js));
   return`<ul class="ends stations" aria-label="Your stations, quickest first">${rows.filter(r=>r.j||!(r.d.err||r.d.stale)).map(({d})=>{
     const key=d.dest.ics,g=current(key),name=`<strong>${esc(d.dest.name)}</strong>`;
